@@ -9,6 +9,111 @@
  * - Retail `Arcanum Players Guide` pp. 75, 107 (Figure 5-5), 111–113.
  */
 
+export type ServerRulesPreset = 'enhanced' | 'vanilla-1074' | 'persistent-world'
+
+export interface ServerRulesetPolicy {
+  readonly rulesPreset: ServerRulesPreset
+  readonly enhancedTechScaling: boolean
+  readonly followerGambits: boolean
+  readonly directTurnFollowerControl: boolean
+  readonly craftFromParty: boolean
+  readonly tacticalSlowMoAndAutoPause: boolean
+  readonly localizedCombatBubbles: boolean
+  readonly coopDialogueSpecialistAssist: boolean
+  readonly allowPlayerVendors: boolean
+  readonly allowLiveDm: boolean
+}
+
+export const SERVER_RULESET_ENHANCED: ServerRulesetPolicy = Object.freeze({
+  rulesPreset: 'enhanced',
+  enhancedTechScaling: true,
+  followerGambits: true,
+  directTurnFollowerControl: true,
+  craftFromParty: true,
+  tacticalSlowMoAndAutoPause: true,
+  localizedCombatBubbles: true,
+  coopDialogueSpecialistAssist: true,
+  allowPlayerVendors: true,
+  allowLiveDm: true,
+})
+
+export const SERVER_RULESET_VANILLA_1074: ServerRulesetPolicy = Object.freeze({
+  rulesPreset: 'vanilla-1074',
+  enhancedTechScaling: false,
+  followerGambits: false,
+  directTurnFollowerControl: false,
+  craftFromParty: false,
+  tacticalSlowMoAndAutoPause: false,
+  localizedCombatBubbles: false,
+  coopDialogueSpecialistAssist: false,
+  allowPlayerVendors: false,
+  allowLiveDm: false,
+})
+
+export const SERVER_RULESET_PERSISTENT_WORLD: ServerRulesetPolicy = Object.freeze({
+  rulesPreset: 'persistent-world',
+  enhancedTechScaling: true,
+  followerGambits: true,
+  directTurnFollowerControl: true,
+  craftFromParty: true,
+  tacticalSlowMoAndAutoPause: false,
+  localizedCombatBubbles: true,
+  coopDialogueSpecialistAssist: true,
+  allowPlayerVendors: true,
+  allowLiveDm: true,
+})
+
+export function presetToServerRulesetPolicy(preset: ServerRulesPreset): ServerRulesetPolicy {
+  if (preset === 'vanilla-1074') return SERVER_RULESET_VANILLA_1074
+  if (preset === 'persistent-world') return SERVER_RULESET_PERSISTENT_WORLD
+  return SERVER_RULESET_ENHANCED
+}
+
+export function resolveServerRulesetPolicy(
+  patch?: Partial<ServerRulesetPolicy> | ServerRulesPreset | null,
+  prev: ServerRulesetPolicy = SERVER_RULESET_ENHANCED,
+): ServerRulesetPolicy {
+  if (!patch) return prev
+  if (typeof patch === 'string') {
+    if (patch === 'vanilla-1074' || patch === 'persistent-world' || patch === 'enhanced') {
+      return presetToServerRulesetPolicy(patch)
+    }
+    return prev
+  }
+  const nextPreset: ServerRulesPreset =
+    patch.rulesPreset === 'vanilla-1074' ||
+    patch.rulesPreset === 'persistent-world' ||
+    patch.rulesPreset === 'enhanced'
+      ? patch.rulesPreset
+      : prev.rulesPreset
+  const base = patch.rulesPreset ? presetToServerRulesetPolicy(nextPreset) : prev
+
+  return Object.freeze({
+    rulesPreset: nextPreset,
+    enhancedTechScaling:
+      typeof patch.enhancedTechScaling === 'boolean' ? patch.enhancedTechScaling : base.enhancedTechScaling,
+    followerGambits: typeof patch.followerGambits === 'boolean' ? patch.followerGambits : base.followerGambits,
+    directTurnFollowerControl:
+      typeof patch.directTurnFollowerControl === 'boolean'
+        ? patch.directTurnFollowerControl
+        : base.directTurnFollowerControl,
+    craftFromParty: typeof patch.craftFromParty === 'boolean' ? patch.craftFromParty : base.craftFromParty,
+    tacticalSlowMoAndAutoPause:
+      typeof patch.tacticalSlowMoAndAutoPause === 'boolean'
+        ? patch.tacticalSlowMoAndAutoPause
+        : base.tacticalSlowMoAndAutoPause,
+    localizedCombatBubbles:
+      typeof patch.localizedCombatBubbles === 'boolean' ? patch.localizedCombatBubbles : base.localizedCombatBubbles,
+    coopDialogueSpecialistAssist:
+      typeof patch.coopDialogueSpecialistAssist === 'boolean'
+        ? patch.coopDialogueSpecialistAssist
+        : base.coopDialogueSpecialistAssist,
+    allowPlayerVendors:
+      typeof patch.allowPlayerVendors === 'boolean' ? patch.allowPlayerVendors : base.allowPlayerVendors,
+    allowLiveDm: typeof patch.allowLiveDm === 'boolean' ? patch.allowLiveDm : base.allowLiveDm,
+  })
+}
+
 export type MultiplayerGameType = 'cooperative' | 'free-for-all' | 'roleplay'
 
 export type PvpDamageChannel = 'normal' | 'fire' | 'electrical' | 'poison' | 'magick'
@@ -21,6 +126,8 @@ export interface MultiplayerHostRules {
   readonly minLevel: number
   readonly maxLevel: number
   readonly maxPlayers: number
+  readonly rulesPreset?: ServerRulesPreset
+  readonly ruleset?: ServerRulesetPolicy
 }
 
 export const DEFAULT_MULTIPLAYER_HOST_RULES: MultiplayerHostRules = Object.freeze({
@@ -31,6 +138,8 @@ export const DEFAULT_MULTIPLAYER_HOST_RULES: MultiplayerHostRules = Object.freez
   minLevel: 1,
   maxLevel: 50,
   maxPlayers: 16,
+  rulesPreset: 'enhanced',
+  ruleset: SERVER_RULESET_ENHANCED,
 })
 
 export const PARTY_VICINITY_XP_TILES = 24 as const
@@ -45,9 +154,13 @@ const MIND_CONTROL_IMMUNE_SPELLS = new Set([
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v))
 
+export type MultiplayerHostRulesPatch = Partial<Omit<MultiplayerHostRules, 'ruleset'>> & {
+  readonly ruleset?: Partial<ServerRulesetPolicy>
+}
+
 export function sanitizeMultiplayerHostRules(
   prev: MultiplayerHostRules,
-  patch: Partial<MultiplayerHostRules>,
+  patch: MultiplayerHostRulesPatch,
 ): MultiplayerHostRules {
   const gameType: MultiplayerGameType =
     patch.gameType === 'free-for-all' || patch.gameType === 'roleplay' || patch.gameType === 'cooperative'
@@ -75,6 +188,15 @@ export function sanitizeMultiplayerHostRules(
       ? clamp(Math.trunc(patch.maxPlayers), 2, 30)
       : prev.maxPlayers
 
+  const prevRuleset = prev.ruleset ?? resolveServerRulesetPolicy(prev.rulesPreset ?? 'enhanced')
+  const nextRuleset = resolveServerRulesetPolicy(
+    {
+      ...(patch.ruleset ?? {}),
+      ...(patch.rulesPreset ? { rulesPreset: patch.rulesPreset } : {}),
+    },
+    prevRuleset,
+  )
+
   return Object.freeze({
     gameType,
     allowPlayerKilling,
@@ -83,6 +205,8 @@ export function sanitizeMultiplayerHostRules(
     minLevel,
     maxLevel,
     maxPlayers,
+    rulesPreset: nextRuleset.rulesPreset,
+    ruleset: nextRuleset,
   })
 }
 

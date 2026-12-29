@@ -25,6 +25,7 @@ import {
   resolveOracleDialogueVoiceCue,
 } from '../actions/oracle-audio-dialogue-rules'
 import { getHeroTile, playWorldSfx } from '../actions/combat-vfx-overlay'
+import { extractRetailDialogueCheckTags } from '../data/lore-codex-and-tags'
 
 export function syncActiveRetailDialogueVoice(b: AuthoritativeGuiBridge): void {
   const dlg = b.activeRetailDialogue
@@ -2601,6 +2602,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     readonly text: string
     readonly target: number
     readonly effects?: string
+    readonly checkTags?: readonly string[]
     readonly barter?: boolean
     readonly newspaper?: boolean
     readonly healService?: boolean
@@ -2740,6 +2742,7 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
     text: string
     target: number
     effects?: string
+    checkTags?: readonly string[]
     barter?: boolean
     newspaper?: boolean
     healService?: boolean
@@ -2841,11 +2844,13 @@ export function resolveRetailDialogueNode(b: AuthoritativeGuiBridge): {
                                         : rawOptText
     if (!text || seenText.has(text)) continue
     seenText.add(text)
+    const checkTags = extractRetailDialogueCheckTags(baseRec.conditions, baseRec.iq)
     options.push({
       id: rec.id,
       text,
       target: rec.target,
       ...(rec.effects ? { effects: rec.effects } : {}),
+      ...(checkTags.length > 0 ? { checkTags } : {}),
       ...(isBarter ? { barter: true } : {}),
       ...(isNewspaper ? { newspaper: true } : {}),
       ...(isHealService ? { healService: true } : {}),

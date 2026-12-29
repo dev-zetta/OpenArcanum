@@ -664,6 +664,11 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   if (b.latestConversation?.status === 'ready' || b.activeRetailDialogue !== null) return
   const paused = Boolean((b.client as unknown as { pauseState?: { paused?: boolean } }).pauseState?.paused)
   if (paused) return
+  if (vm.combatMode === 'realtime' && b.tacticalSlowMoActive) {
+    // 0.5x Tactical Slow-Mo dilates real-time combat simulation ticks cleanly by skipping every odd pulse
+    b.tacticalSlowMoSkipParity = !b.tacticalSlowMoSkipParity
+    if (b.tacticalSlowMoSkipParity) return
+  }
   if (vm.combatMode !== 'realtime') {
     st.autoAttackTargetId = null
     // Auto-initiate Turn-Based combat when a nearby hostile detects the player
@@ -726,6 +731,21 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   if (heroHp <= 0) {
     st.autoAttackTargetId = null
     return
+  }
+
+  // 0.5x / RTWP Auto-Pause check when a recruited follower drops below 25% HP in singleplayer Real-Time
+  if (
+    b.autoPauseConfig.followerCriticalHp &&
+    vm.snapshot?.hostRules?.ruleset?.tacticalSlowMoAndAutoPause !== false &&
+    (vm.snapshot?.partyActors?.length ?? 1) <= 1
+  ) {
+    for (const fname of b.recruitedNpcNames) {
+      const fstat = b.retailCombatStats.get(`follower:${fname}`)
+      if (fstat && fstat.hp > 0 && fstat.maxHp > 0 && fstat.hp / fstat.maxHp < 0.25) {
+        b.triggerTacticalAutoPause(`${fname} is critically wounded (${fstat.hp}/${fstat.maxHp} HP)!`)
+        break
+      }
+    }
   }
 
   // 0a. Fatigue = 0 Unconsciousness check

@@ -35,6 +35,7 @@ import {
 import { SCHEMATIC_DISCIPLINE_FALLBACK } from '../data/archive-schematic-catalog'
 import { buildArchiveNewspaperIssuePages } from '../data/archive-lore-catalog'
 import { guiPortraitBase, type BottomDrumId, type ExtendedWindowId } from '../types'
+import { annotateHtmlWithLoreCodex } from '../data/lore-codex-and-tags'
 import { resurrectFallenPlayer } from '../actions/oracle-death-resurrection'
 
 export function bindKeyboard(b: AuthoritativeGuiBridge): void {
@@ -75,6 +76,14 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
       }
     }
 
+      if (event.key.toLowerCase() === 'x' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (b.activeWindow === 'none' && !b.activeRetailDialogue && b.getEffectiveClientPresentation().hudLayout === 'enhanced-widescreen') {
+          event.preventDefault()
+          void b.swapWeaponLoadoutSet()
+          return
+        }
+      }
+
     const vm = b.controller.viewModel
     const act = resolveHotkeyAction(event.key, {
       ctrlKey: event.ctrlKey,
@@ -105,6 +114,9 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
         break
       case 'quickload':
         void b.loadCampaignSlot('quicksave')
+        break
+      case 'toggle-presentation-preset':
+        b.togglePresentationPresetLive()
         break
       case 'close-window':
         if (b.activeRetailDialogue) {
@@ -703,6 +715,8 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
               screenHeight: number
               heroScreenX?: number
               heroScreenY?: number
+              tiltShiftStrength?: number
+              interferenceSigned?: number
             }) => void
           } | null
         }
@@ -738,6 +752,11 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
       // When Scene.lightLayer owns retail day/night ambient + point lights, pass phase='day'
       // (zero fullscreen dark veil) to WeatherAtmosphereOverlay so it renders ONLY weather
       // particles (rain/storm/fog) without double-darkening the world or tinting street lamps!
+      const pres = b.getEffectiveClientPresentation()
+      const heroApt = b.controller.viewModel.snapshot?.actor.aptitude ?? 0
+      ;(sceneAny as { setHeroAptitude?: (apt: number) => void } | undefined)?.setHeroAptitude?.(heroApt)
+      const interferenceSigned =
+        pres.steampunkParticles && Math.abs(heroApt) >= 60 ? (heroApt > 0 ? heroApt / 100 : heroApt / 100) : 0
       overlay.configure({
         phase: hasSceneLightLayer ? 'day' : phase,
         weather,
@@ -746,6 +765,8 @@ export function syncDayNightLighting(b: AuthoritativeGuiBridge, snap: GameplaySn
         screenHeight: scrH,
         heroScreenX,
         heroScreenY,
+        tiltShiftStrength: pres.tiltShiftDof ? 0.34 : 0,
+        interferenceSigned,
       })
       // Keep DOM layers invisible while preserving data-* attributes for telemetry/tests
       layer.style.opacity = '0'
@@ -1545,6 +1566,113 @@ export function syncBottomBar(b: AuthoritativeGuiBridge,
   } else if (b.activeBottomDrum === 'skillsPanel') {
     b.renderSkillsDrum()
   }
+
+  syncWidescreenTacticalDock(b)
+}
+
+function syncWidescreenTacticalDock(b: AuthoritativeGuiBridge): void {
+  if (typeof document === 'undefined') return
+  const dockId = 'oa-widescreen-tactical-dock'
+  const pres = b.getEffectiveClientPresentation()
+  const showDock =
+    pres.hudLayout === 'enhanced-widescreen' &&
+    b.activeWindow === 'none' &&
+    (typeof window === 'undefined' || window.innerWidth >= 920)
+  let dock = document.getElementById(dockId)
+  if (!showDock) {
+    dock?.remove()
+    return
+  }
+  if (!dock) {
+    dock = document.createElement('div')
+    dock.id = dockId
+    dock.className = 'oa-widescreen-tactical-dock'
+    ;(document.getElementById('gui') ?? document.body).appendChild(dock)
+  }
+  const vm = b.controller.viewModel
+  const curWeapon = b.localEquippedSlots.get('weapon')?.label ?? 'Unarmed'
+  const setLabel = b.weaponLoadoutSetIndex === 0 ? 'Set I' : 'Set II'
+  const zone = vm.calledShot
+  const pinnedQuest = b.pinnedQuestTitle
+  const pinnedSchems = [...b.pinnedSchematicIds]
+  const trackerHtml =
+    pinnedQuest || pinnedSchems.length > 0
+      ? `<div style="border-top:1px solid #4e3b1f;padding-top:4px;font:600 10px Georgia,serif;color:#dfd0a8;line-height:1.3">
+          ${pinnedQuest ? `<div title="Pinned Quest">📌 ${escapeHtml(pinnedQuest.slice(0, 30))}</div>` : ''}
+          ${pinnedSchems
+            .slice(0, 2)
+            .map(sid => `<div title="Pinned Schematic">⚙ ${escapeHtml(sid.slice(0, 28))}</div>`)
+            .join('')}
+        </div>`
+      : ''
+
+  const ruleset = vm.snapshot?.hostRules?.ruleset
+  const allowSlowMo = ruleset?.tacticalSlowMoAndAutoPause !== false && (vm.snapshot?.partyActors?.length ?? 1) <= 1
+  const allowManeuvers = ruleset?.enhancedTechScaling !== false
+
+  setOverlayHtml(
+    dock,
+    `<div class="oa-dock-row">
+      <button type="button" class="oa-dock-btn" data-dock-swap-weapon="1" title="Swap Weapon Set I / II (Hotkey: X) — Current: ${escapeHtml(curWeapon)}">⚔ ${setLabel}: ${escapeHtml(curWeapon.slice(0, 14))}</button>
+      <button type="button" class="oa-dock-btn" data-dock-area-loot="1" title="Consolidate &amp; loot all corpses/items within 3 tiles">🎒 Area Loot</button>
+      ${
+        allowSlowMo && !vm.inTurnBasedCombat
+          ? `<button type="button" class="oa-dock-btn${b.tacticalSlowMoActive ? ' is-active' : ''}" data-dock-slowmo="1" title="Toggle 0.5x RTWP Tactical Slow-Motion">${b.tacticalSlowMoActive ? '⏱ 0.5× ON' : '⏱ 0.5×'}</button>`
+          : ''
+      }
+    </div>
+    <div class="oa-dock-row">
+      <span style="font:600 9.5px Georgia,serif;color:#bfa66e">Aim:</span>
+      ${(['none', 'head', 'arms', 'legs'] as const)
+        .map(
+          z =>
+            `<button type="button" class="oa-dock-btn${zone === z ? ' is-active' : ''}" style="padding:1px 5px;font-size:9.5px" data-dock-called-shot="${z}">${
+              z === 'none' ? 'Torso' : z[0]!.toUpperCase() + z.slice(1)
+            }</button>`,
+        )
+        .join('')}
+    </div>
+    ${
+      allowManeuvers
+        ? `<div class="oa-dock-row">
+            <span style="font:600 9.5px Georgia,serif;color:#bfa66e">Tech/Martial:</span>
+            <button type="button" class="oa-dock-btn" style="padding:1px 5px;font-size:9.5px" data-dock-maneuver="disarm" title="Disarming Strike (-25% enemy attack)">Disarm</button>
+            <button type="button" class="oa-dock-btn" style="padding:1px 5px;font-size:9.5px" data-dock-maneuver="pommel-daze" title="Pommel Daze (+14 Fatigue stun)">Daze</button>
+            <button type="button" class="oa-dock-btn" style="padding:1px 5px;font-size:9.5px" data-dock-maneuver="suppressing-shot" title="Suppressing Shot (Pin target)">Suppress</button>
+          </div>`
+        : ''
+    }
+    ${trackerHtml}`,
+    () => {
+      dock?.querySelector<HTMLButtonElement>('[data-dock-swap-weapon]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        void b.swapWeaponLoadoutSet()
+      })
+      dock?.querySelector<HTMLButtonElement>('[data-dock-area-loot]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        b.openConsolidatedAreaLoot()
+      })
+      dock?.querySelector<HTMLButtonElement>('[data-dock-slowmo]')?.addEventListener('click', e => {
+        e.stopPropagation()
+        b.toggleTacticalSlowMo()
+      })
+      dock?.querySelectorAll<HTMLButtonElement>('[data-dock-maneuver]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const m = btn.getAttribute('data-dock-maneuver') as 'disarm' | 'pommel-daze' | 'suppressing-shot' | null
+          if (m) void b.executeMartialManeuverOnSelected(m)
+        }
+      })
+      dock?.querySelectorAll<HTMLButtonElement>('[data-dock-called-shot]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation()
+          const z = (btn.getAttribute('data-dock-called-shot') ?? 'none') as CalledShotZoneKind
+          b.controller.setCalledShot(z)
+          b.scheduleSync(0)
+        }
+      })
+    },
+  )
 }
 
 export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget, pcHp: number, pcMaxHp: number, pcFt: number, pcMaxFt: number): void {
@@ -1758,15 +1886,21 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         }
       }
     }
+    const showLoreAndTags = b.getEffectiveClientPresentation().dialogueSkillTags
+    const npcSpeechHtml = annotateHtmlWithLoreCodex(escapeHtml(retailDlg.npcText), showLoreAndTags)
     floatDlgHost.innerHTML = `
-      <div class="oa-world-dialogue-npc oa-world-dialogue-npc--overhead" data-retail-dialogue-npc="true" style="left:${overheadCenterPct}%;bottom:calc(100% + ${overheadBottomPx}px);">${escapeHtml(retailDlg.npcText)}</div>
+      <div class="oa-world-dialogue-npc oa-world-dialogue-npc--overhead" data-retail-dialogue-npc="true" style="left:${overheadCenterPct}%;bottom:calc(100% + ${overheadBottomPx}px);">${npcSpeechHtml}</div>
       <div class="oa-world-dialogue-box oa-world-dialogue-box--retail">
         <div class="oa-world-dialogue-opts">
           ${retailDlg.options
-            .map(
-              opt =>
-                `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-newspaper="${opt.newspaper ? '1' : '0'}" data-retail-dlg-heal="${opt.healService ? '1' : '0'}" data-retail-dlg-identify="${opt.identifyService ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${escapeHtml(opt.text)}</button>`,
-            )
+            .map(opt => {
+              const badgesHtml =
+                showLoreAndTags && opt.checkTags && opt.checkTags.length > 0
+                  ? opt.checkTags.map(t => `<span class="oa-dlg-skill-badge">[${escapeHtml(t)}]</span>`).join('')
+                  : ''
+              const optBodyHtml = annotateHtmlWithLoreCodex(escapeHtml(opt.text), showLoreAndTags)
+              return `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="${opt.target}" data-retail-dlg-barter="${opt.barter ? '1' : '0'}" data-retail-dlg-newspaper="${opt.newspaper ? '1' : '0'}" data-retail-dlg-heal="${opt.healService ? '1' : '0'}" data-retail-dlg-identify="${opt.identifyService ? '1' : '0'}" data-retail-dlg-effects="${escapeHtml(opt.effects ?? '')}">${badgesHtml}${optBodyHtml}</button>`
+            })
             .join('')}
           ${retailDlg.options.length === 0 ? `<button type="button" class="oa-world-dialogue-opt" data-retail-dlg-target="0" data-retail-dlg-barter="0" data-retail-dlg-heal="0" data-retail-dlg-identify="0" data-retail-dlg-effects="">Farewell.</button>` : ''}
         </div>

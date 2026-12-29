@@ -27,6 +27,10 @@ export interface SchematicsRendererHost {
   readonly resolveItemIconHtml: (item: { label: string; prototypeId?: number }) => string
   readonly craftRetailOrBetaSchematic: (schematicId?: string) => Promise<unknown>
   readonly bindEntryToQuickslot: (kind: 'spell' | 'item' | 'schematic' | 'skill', id: string, label: string) => void
+  readonly getPartyCraftInventoryItems?: () => readonly ItemRow[]
+  readonly isSchematicPinned?: (labelOrId: string) => boolean
+  readonly togglePinnedSchematic?: (label: string) => void
+  readonly enhancedQolEnabled?: boolean
 }
 
 export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
@@ -128,7 +132,8 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   const outputLabel = humanizeId(current.outputItemId, current.name)
 
   const invItems = ctx.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
-  const unifiedTokens = invItems.map(i => i.label.toLowerCase())
+  const partyItems = ctx.getPartyCraftInventoryItems ? ctx.getPartyCraftInventoryItems() : []
+  const unifiedTokens = [...invItems, ...partyItems].map(i => i.label.toLowerCase())
   const hasA = unifiedTokens.some(
     n =>
       n === current.ingredientA.toLowerCase() ||
@@ -169,6 +174,11 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
           · Produces <strong>${escapeHtml(outputLabel)}</strong> ×${outputQty}
           <button type="button" class="oa-book-pill oa-schema-craft-pill" data-schema-craft="1" ${isLearned && meetsExpertise && hasA && hasB ? '' : 'style="opacity:0.6"'} title="Assemble ${escapeHtml(current.name)} from ${escapeHtml(ingALabel)} + ${escapeHtml(ingBLabel)}">Assemble</button>
           <button type="button" class="oa-book-pill oa-schema-bind-pill" data-schema-bind="1" title="Bind schematic to Quickslot">+Quickslot</button>
+          ${
+            ctx.enhancedQolEnabled !== false && ctx.togglePinnedSchematic
+              ? `<button type="button" class="oa-book-pill oa-enhanced-qol-bar${ctx.isSchematicPinned?.(current.name) ? ' is-active' : ''}" data-schema-pin="1" title="Pin schematic to HUD &amp; highlight needed components in shops and loot">${ctx.isSchematicPinned?.(current.name) ? '📌 Pinned' : 'Pin'}</button>`
+              : ''
+          }
         </p>
         ${flavor ? `<p class="oa-schema-desc" style="margin-top:3px;font-size:11px;line-height:1.25;opacity:0.9">${escapeHtml(flavor.slice(0, 210))}${flavor.length > 210 ? '…' : ''}</p>` : ''}
       </div>`
@@ -179,6 +189,10 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
     hdrHost.querySelector<HTMLButtonElement>('[data-schema-bind]')?.addEventListener('click', e => {
       e.stopPropagation()
       ctx.bindEntryToQuickslot('schematic', current.id, current.name)
+    })
+    hdrHost.querySelector<HTMLButtonElement>('[data-schema-pin]')?.addEventListener('click', e => {
+      e.stopPropagation()
+      ctx.togglePinnedSchematic?.(current.name)
     })
   }
 

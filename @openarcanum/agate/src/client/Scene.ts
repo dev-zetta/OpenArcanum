@@ -35,7 +35,14 @@ import Sprite from './Sprite'
 import RoofLayer from './RoofLayer'
 import { SpellVfxManager } from './render/SpellVfxShaders'
 import { DynamicShadowLayer } from './render/DynamicShadowLayer'
+import { SteampunkParticleLayer } from './render/SteampunkParticleLayer'
+import { WaterReflectionDecalLayer } from './render/WaterReflectionDecalLayer'
 import { LightOcclusionGrid } from './render/LightOcclusionGrid'
+import {
+  CLIENT_PRESENTATION_ENHANCED,
+  resolveClientPresentationProfile,
+  type ClientPresentationProfile,
+} from '../shared/ModernizationProfiles'
 import {
   WeatherAtmosphereOverlay,
   type AtmospherePhaseKind,
@@ -227,7 +234,11 @@ export default class Scene {
   private authoritativeAmbient = false
   private dynamicWorldLighting = false
   private lightingPreset: 'enhanced' | 'classic' = 'enhanced'
+  private clientPresentationProfile: ClientPresentationProfile = CLIENT_PRESENTATION_ENHANCED
   private dynamicShadowLayer: DynamicShadowLayer | null = null
+  private waterReflectionLayer: WaterReflectionDecalLayer | null = null
+  private steampunkParticleLayer: SteampunkParticleLayer | null = null
+  private currentHeroAptitude = 0
   private lightOcclusionGrid: LightOcclusionGrid | null = null
   private emissiveBloomContainer: Container | null = null
   private lastLightFlickerMs = 0
@@ -237,6 +248,11 @@ export default class Scene {
   private currentWorldUnderground = false
   private currentTorchActive = false
   private heroPresenceLight: Light | null = null
+  private lastHeroLightEnabled: boolean | null = null
+  private lastHeroLightTorch = false
+  private lastHeroLightX = Number.NaN
+  private lastHeroLightY = Number.NaN
+  private readonly culledEnhancedEntities: Entity[] = []
   private lastWorldClockLightingKey = ''
   private cachedRadialLightTexture: Texture | null = null
   private cachedBloomOrbTexture: Texture | null = null
@@ -252,6 +268,9 @@ export default class Scene {
     readonly location: readonly [number, number]
     readonly offset: readonly [number, number]
     enabled: boolean
+    lastR?: number
+    lastG?: number
+    lastB?: number
   }> = []
   private transientLights: Array<{
     readonly handle: Light
@@ -1053,6 +1072,10 @@ export default class Scene {
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.heroPresenceLight = null
+    this.lastHeroLightEnabled = null
+    this.lastHeroLightX = Number.NaN
+    this.lastHeroLightY = Number.NaN
+    this.culledEnhancedEntities.length = 0
     this.dynamicLights = []
     this.transientLights = []
     this.clearEmissiveBloomSprites()
@@ -1063,12 +1086,28 @@ export default class Scene {
       map.rootGroup = this.newGroup()
       map.litGroup = this.newGroup(map.rootGroup)
       map.tileGroup = this.newGroup(map.litGroup)
+      if (!this.waterReflectionLayer || this.waterReflectionLayer.container.destroyed) {
+        this.waterReflectionLayer?.destroy()
+        this.waterReflectionLayer = new WaterReflectionDecalLayer()
+      }
+      this.waterReflectionLayer.setEnabled(
+        this.clientPresentationProfile.waterReflections && !this.authoritativeAmbient,
+      )
+      map.litGroup.addChild(this.waterReflectionLayer.container)
       if (!this.dynamicShadowLayer || this.dynamicShadowLayer.container.destroyed) {
         this.dynamicShadowLayer = new DynamicShadowLayer()
       }
       this.dynamicShadowLayer.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
       map.litGroup.addChild(this.dynamicShadowLayer.container)
       map.objectGroup = this.newGroup(map.litGroup)
+      if (!this.steampunkParticleLayer || this.steampunkParticleLayer.container.destroyed) {
+        this.steampunkParticleLayer?.destroy()
+        this.steampunkParticleLayer = new SteampunkParticleLayer()
+      }
+      this.steampunkParticleLayer.setEnabled(
+        this.clientPresentationProfile.steampunkParticles && !this.authoritativeAmbient,
+      )
+      map.litGroup.addChild(this.steampunkParticleLayer.container)
       if (!this.emissiveBloomContainer || this.emissiveBloomContainer.destroyed) {
         this.emissiveBloomContainer = new PIXI.Container()
         this.emissiveBloomContainer.label = 'emissive-hdr-bloom'
@@ -1085,7 +1124,43 @@ export default class Scene {
       )
         throw new Error('Roof occlusion world expired')
       this.mapRoofs.set(map, new RoofLayer(this, map, this.roofOcclusionContent))
-    } else this.renderer.stage.addChild(map.rootGroup)
+    } else {
+      this.renderer.stage.addChild(map.rootGroup)
+      if (map.litGroup && !map.litGroup.destroyed) {
+        const objIdx = map.objectGroup ? map.litGroup.children.indexOf(map.objectGroup) : -1
+        if (this.waterReflectionLayer && !this.waterReflectionLayer.container.destroyed) {
+          this.waterReflectionLayer.setEnabled(
+            this.clientPresentationProfile.waterReflections && !this.authoritativeAmbient,
+          )
+          if (this.waterReflectionLayer.container.parent !== map.litGroup) {
+            if (objIdx >= 0) map.litGroup.addChildAt(this.waterReflectionLayer.container, objIdx)
+            else map.litGroup.addChild(this.waterReflectionLayer.container)
+          }
+        }
+        if (this.dynamicShadowLayer && !this.dynamicShadowLayer.container.destroyed) {
+          this.dynamicShadowLayer.setEnabled(this.lightingPreset === 'enhanced' && !this.authoritativeAmbient)
+          if (this.dynamicShadowLayer.container.parent !== map.litGroup) {
+            const curObjIdx = map.objectGroup ? map.litGroup.children.indexOf(map.objectGroup) : -1
+            if (curObjIdx >= 0) map.litGroup.addChildAt(this.dynamicShadowLayer.container, curObjIdx)
+            else map.litGroup.addChild(this.dynamicShadowLayer.container)
+          }
+        }
+        if (this.steampunkParticleLayer && !this.steampunkParticleLayer.container.destroyed) {
+          this.steampunkParticleLayer.setEnabled(
+            this.clientPresentationProfile.steampunkParticles && !this.authoritativeAmbient,
+          )
+          if (this.steampunkParticleLayer.container.parent !== map.litGroup) {
+            map.litGroup.addChild(this.steampunkParticleLayer.container)
+          }
+        }
+        if (this.emissiveBloomContainer && !this.emissiveBloomContainer.destroyed) {
+          this.emissiveBloomContainer.visible = this.lightingPreset === 'enhanced' && !this.authoritativeAmbient
+          if (this.emissiveBloomContainer.parent !== map.litGroup) {
+            map.litGroup.addChild(this.emissiveBloomContainer)
+          }
+        }
+      }
+    }
     map.rootGroup.visible = true
     map.rootGroup.eventMode = 'passive'
     if (!this.mapRoofs.has(map)) {
@@ -1321,10 +1396,16 @@ export default class Scene {
     if (this.lightLayer) this.lightLayer.destroy()
     this.lightLayer = null
     this.heroPresenceLight = null
+    this.lastHeroLightEnabled = null
+    this.lastHeroLightX = Number.NaN
+    this.lastHeroLightY = Number.NaN
+    this.culledEnhancedEntities.length = 0
     this.dynamicLights = []
     this.transientLights = []
     this.clearEmissiveBloomSprites()
     this.dynamicShadowLayer?.clear()
+    this.waterReflectionLayer?.clear()
+    this.steampunkParticleLayer?.clear()
     this.lightOcclusionGrid?.clearCache()
     this.dynamicWorldLighting = false
     this.lastWorldClockLightingKey = ''
@@ -1463,29 +1544,31 @@ export default class Scene {
       for (const { entity, sprite } of this.roofLayer.objects.values()) this.applyEntityLighting(entity, sprite)
       // 3. Subtle hero night-readability / torch presence light so player & immediate nearby NPCs
     // remain crisp and readable even in unlit wilderness on OLED/Mini-LED HDR monitors.
-    const radialTex = this.getRadialLightTexture()
-    const pLoc = this.client.player?.base?.location
-    if (radialTex && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
-      const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
-      const heroRgb: readonly [number, number, number] = this.currentTorchActive
-        ? [238, 192, 124]
-        : [58, 62, 74]
-      try {
-        this.heroPresenceLight = layer.createLight(
-          {
-            location: [pLoc.x, pLoc.y],
-            offset: [0, 0],
-            rgb: [...heroRgb],
-            enabled: heroNight && (this.currentTorchActive || this.lightingPreset === 'enhanced'),
-            dark: false,
-          },
-          radialTex,
-          { x: 224, y: 112 },
-        )
-      } catch {
-        this.heroPresenceLight = null
+      if (!this.authoritativeAmbient) {
+        const radialTex = this.getRadialLightTexture()
+        const pLoc = this.client.player?.base?.location
+        if (radialTex && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
+          const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
+          const heroRgb: readonly [number, number, number] = this.currentTorchActive
+            ? [238, 192, 124]
+            : [58, 62, 74]
+          try {
+            this.heroPresenceLight = layer.createLight(
+              {
+                location: [pLoc.x, pLoc.y],
+                offset: [0, 0],
+                rgb: [...heroRgb],
+                enabled: heroNight && (this.currentTorchActive || this.lightingPreset === 'enhanced'),
+                dark: false,
+              },
+              radialTex,
+              { x: 224, y: 112 },
+            )
+          } catch {
+            this.heroPresenceLight = null
+          }
+        }
       }
-    }
 
     layer.update()
       this.syncInstancedGroundLighting()
@@ -1617,7 +1700,14 @@ export default class Scene {
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')
-    if (!ctx) return null
+    if (
+      !ctx ||
+      typeof ctx.save !== 'function' ||
+      typeof ctx.createRadialGradient !== 'function' ||
+      typeof ctx.fillRect !== 'function'
+    ) {
+      return null
+    }
     const halfW = width / 2
     ctx.save()
     ctx.scale(1, 0.5)
@@ -1649,7 +1739,7 @@ export default class Scene {
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d')
-    if (!ctx) return null
+    if (!ctx || typeof ctx.createRadialGradient !== 'function' || typeof ctx.fillRect !== 'function') return null
     const half = size / 2
     const grad = ctx.createRadialGradient(half, half, 2, half, half, half)
     grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)')
@@ -2104,17 +2194,52 @@ export default class Scene {
   }
 
   setLightingPreset(preset: 'enhanced' | 'classic'): void {
-    this.lightingPreset = preset === 'classic' ? 'classic' : 'enhanced'
+    const next = preset === 'classic' ? 'classic' : 'enhanced'
+    const changed = this.lightingPreset !== next
+    this.lightingPreset = next
     const enhanced = this.lightingPreset === 'enhanced' && !this.authoritativeAmbient
     this.dynamicShadowLayer?.setEnabled(enhanced)
     if (this.emissiveBloomContainer && !this.emissiveBloomContainer.destroyed) {
       this.emissiveBloomContainer.visible = enhanced
     }
     this.syncGroundReliefUniforms()
+    if (changed && this.dynamicWorldLighting && !this.authoritativeAmbient && this.activeMap) {
+      void this.setupDynamicWorldLighting(this.activeMap, [...this.activeMap.getActiveSectors()])
+    }
   }
 
   getLightingPreset(): 'enhanced' | 'classic' {
     return this.lightingPreset
+  }
+
+  setClientPresentationProfile(
+    patch: Partial<ClientPresentationProfile> | 'enhanced-hd2d' | 'classic-1074',
+  ): ClientPresentationProfile {
+    this.clientPresentationProfile = resolveClientPresentationProfile(patch, this.clientPresentationProfile)
+    this.setLightingPreset(this.clientPresentationProfile.lightingAndShadows ? 'enhanced' : 'classic')
+    this.waterReflectionLayer?.setEnabled(
+      this.clientPresentationProfile.waterReflections && !this.authoritativeAmbient,
+    )
+    this.steampunkParticleLayer?.setEnabled(
+      this.clientPresentationProfile.steampunkParticles && !this.authoritativeAmbient,
+    )
+    if (this.renderer?.viewport) {
+      if (!this.clientPresentationProfile.cameraZoomEnabled) {
+        this.renderer.viewport.setZoom?.(1, true)
+        this.renderer.viewport.clampZoom?.({ minScale: 1.0, maxScale: 1.0 })
+      } else {
+        this.renderer.viewport.clampZoom?.({ minScale: 0.75, maxScale: 2.0 })
+      }
+    }
+    return this.clientPresentationProfile
+  }
+
+  setHeroAptitude(aptitude: number): void {
+    this.currentHeroAptitude = Number.isFinite(aptitude) ? Math.max(-100, Math.min(100, Math.trunc(aptitude))) : 0
+  }
+
+  getClientPresentationProfile(): ClientPresentationProfile {
+    return this.clientPresentationProfile
   }
 
   /**
@@ -2174,7 +2299,6 @@ export default class Scene {
         startedAtMs: performance.now(),
         durationMs,
       })
-      this.lightLayer.update()
     } catch {
       // Ignore transient light errors if layer is clearing
     }
@@ -2182,148 +2306,247 @@ export default class Scene {
 
   private updateEnhancedVisualEffects(timeMs: number): void {
     if (this.authoritativeAmbient || !this.activeMap) return
-    const enhanced = this.lightingPreset === 'enhanced'
+    const span = rendererProfile.begin('renderer', 'Enhanced visual effects')
+    try {
+      const enhanced = this.lightingPreset === 'enhanced'
+      const reflEnabled = this.clientPresentationProfile.waterReflections
+      const partEnabled = this.clientPresentationProfile.steampunkParticles
 
-    // 1. Update dynamic time-of-day sprite cast shadows
-    if (this.dynamicShadowLayer) {
-      this.dynamicShadowLayer.setEnabled(enhanced)
-      if (enhanced) {
-        const playerIso = (
-          this.client.player?.visual?.classes?.current as { sprite?: Sprite } | undefined
-        )?.sprite?.iso
-        const pLoc = this.client.player?.base?.location
-        const centerX =
-          playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.x)
-            ? playerIso.position.x
-            : pLoc
-              ? (pLoc.x - pLoc.y) * 40
-              : (this.renderer?.viewport?.center?.x ?? 0)
-        const centerY =
-          playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.y)
-            ? playerIso.position.y
-            : pLoc
-              ? (pLoc.x + pLoc.y) * 20
-              : (this.renderer?.viewport?.center?.y ?? 0)
-        this.dynamicShadowLayer.update({
-          entities: this.client.world?.entityManager?.entities?.values(),
-          map: this.activeMap,
-          centerWorldX: centerX,
-          centerWorldY: centerY,
-          hour: this.currentWorldHour,
-          minute: this.currentWorldMinute,
-          weather: this.currentWorldWeather,
-          isUnderground: this.currentWorldUnderground,
-        })
+      const playerIso = (
+        this.client.player?.visual?.classes?.current as { sprite?: Sprite } | undefined
+      )?.sprite?.iso
+      const pLoc = this.client.player?.base?.location
+      const centerX =
+        playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.x)
+          ? playerIso.position.x
+          : pLoc
+            ? (pLoc.x - pLoc.y) * 40
+            : (this.renderer?.viewport?.center?.x ?? 0)
+      const centerY =
+        playerIso && !playerIso.destroyed && Number.isFinite(playerIso.position.y)
+          ? playerIso.position.y
+          : pLoc
+            ? (pLoc.x + pLoc.y) * 20
+            : (this.renderer?.viewport?.center?.y ?? 0)
+
+      // Single zero-allocation viewport-culled pass over active sector objects (`roofLayer.objects` + player)
+      // avoiding continent-wide `world.entityManager.entities` scans and `entity.visual` ECS Proxy traps!
+      const culled = this.culledEnhancedEntities
+      culled.length = 0
+      const wantEntityScan =
+        (enhanced && Boolean(this.dynamicShadowLayer)) ||
+        (reflEnabled && Boolean(this.waterReflectionLayer)) ||
+        (partEnabled && Boolean(this.steampunkParticleLayer))
+      if (wantEntityScan) {
+        const activeMap = this.activeMap
+        const roofObjects = this.roofLayer?.objects
+        const player = this.client.player
+        let includedPlayer = false
+        if (roofObjects && roofObjects.size > 0) {
+          for (const entry of roofObjects.values()) {
+            const iso = entry.sprite?.iso
+            if (!iso || iso.destroyed || !iso.visible) continue
+            if (Math.abs(iso.position.x - centerX) > 1160 || Math.abs(iso.position.y - centerY) > 800) continue
+            const ent = entry.entity
+            if (ent.map !== activeMap) continue
+            if (ent === player) includedPlayer = true
+            culled.push(ent)
+          }
+        } else {
+          // Fallback for standalone maps without roofLayer.objects populated
+          for (const sector of activeMap.getActiveSectors()) {
+            for (const ent of sector.entities.values()) {
+              if (ent.map !== activeMap) continue
+              const iso = (ent.visual?.classes?.current as { sprite?: Sprite } | undefined)?.sprite?.iso
+              if (!iso || iso.destroyed || !iso.visible) continue
+              if (Math.abs(iso.position.x - centerX) > 1160 || Math.abs(iso.position.y - centerY) > 800) continue
+              if (ent === player) includedPlayer = true
+              culled.push(ent)
+            }
+          }
+        }
+        if (!includedPlayer && player && player.map === activeMap && playerIso && !playerIso.destroyed && playerIso.visible) {
+          culled.push(player)
+        }
       }
-    }
 
-    // 2. Animate flickering fire/gas lights & fading transient spell lights (~20 Hz)
-    if (!enhanced || !this.lightLayer || this.lightLayer.destroyed) return
-    const nowMs = Number.isFinite(timeMs) && timeMs > 0 ? timeMs : performance.now()
-    if (nowMs - this.lastLightFlickerMs < 50 && this.transientLights.length === 0) return
-    this.lastLightFlickerMs = nowMs
+      // 1. Update dynamic time-of-day sprite cast shadows
+      if (this.dynamicShadowLayer) {
+        this.dynamicShadowLayer.setEnabled(enhanced)
+        if (enhanced) {
+          this.dynamicShadowLayer.update({
+            entities: culled,
+            map: this.activeMap,
+            centerWorldX: centerX,
+            centerWorldY: centerY,
+            hour: this.currentWorldHour,
+            minute: this.currentWorldMinute,
+            weather: this.currentWorldWeather,
+            isUnderground: this.currentWorldUnderground,
+          })
+        }
+      }
 
-    let dirty = false
-    const tSec = nowMs * 0.001
+      // 1b. Update planar water / rain-puddle reflections, wading ripples & footprints
+      if (this.waterReflectionLayer) {
+        this.waterReflectionLayer.setEnabled(reflEnabled)
+        if (reflEnabled) {
+          this.waterReflectionLayer.update({
+            timeMs,
+            entities: culled,
+            map: this.activeMap,
+            centerWorldX: centerX,
+            centerWorldY: centerY,
+            weather: this.currentWorldWeather,
+            isUnderground: this.currentWorldUnderground,
+          })
+        }
+      }
 
-    for (const entry of this.dynamicLights) {
-      if (!entry.enabled || entry.flickerMode === 'steady') continue
-      const wave =
-        entry.flickerMode === 'fire'
-          ? 0.92 + 0.09 * Math.sin(tSec * 9.7 + entry.phaseSeed) * Math.cos(tSec * 5.3 + entry.phaseSeed * 0.7)
-          : 0.98 + 0.035 * Math.sin(tSec * 4.1 + entry.phaseSeed)
-      const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
-      try {
-        entry.handle.update({
-          location: [...entry.location],
-          offset: [...entry.offset],
-          rgb: [
-            clamp(entry.baseRgb[0] * wave),
-            clamp(entry.baseRgb[1] * wave),
-            clamp(entry.baseRgb[2] * (entry.flickerMode === 'fire' ? wave * 0.96 : wave)),
-          ],
-          enabled: true,
-          dark: entry.dark,
-        })
+      // 1c. Update steampunk chimney/engine particles, dust motes, breath vapor & aptitude sparks
+      if (this.steampunkParticleLayer) {
+        this.steampunkParticleLayer.setEnabled(partEnabled)
+        if (partEnabled) {
+          this.steampunkParticleLayer.update({
+            timeMs,
+            entities: culled,
+            map: this.activeMap,
+            centerWorldX: centerX,
+            centerWorldY: centerY,
+            hour: this.currentWorldHour,
+            weather: this.currentWorldWeather,
+            isUnderground: this.currentWorldUnderground,
+            heroAptitude: this.currentHeroAptitude,
+          })
+        }
+      }
+
+      // 2. Animate visible flickering fire/gas lights (~10 Hz with deadband) & fading transient spell lights
+      if (!enhanced || !this.lightLayer || this.lightLayer.destroyed) return
+      const nowMs = Number.isFinite(timeMs) && timeMs > 0 ? timeMs : performance.now()
+
+      // Keep hero night-readability / torch light tracking the player ONLY when its state or position changed
+      if (this.heroPresenceLight && pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
+        const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
+        const heroEnabled = heroNight && (this.currentTorchActive || enhanced)
+        const posChanged = heroEnabled && (pLoc.x !== this.lastHeroLightX || pLoc.y !== this.lastHeroLightY)
+        const stateChanged =
+          heroEnabled !== this.lastHeroLightEnabled ||
+          (heroEnabled && this.currentTorchActive !== this.lastHeroLightTorch)
+        if (stateChanged || posChanged) {
+          const heroRgb: readonly [number, number, number] = this.currentTorchActive
+            ? [238, 192, 124]
+            : [58, 62, 74]
+          try {
+            this.heroPresenceLight.update({
+              location: [pLoc.x, pLoc.y],
+              offset: [0, 0],
+              rgb: heroRgb,
+              enabled: heroEnabled,
+              dark: false,
+            })
+            this.lastHeroLightEnabled = heroEnabled
+            this.lastHeroLightTorch = this.currentTorchActive
+            this.lastHeroLightX = pLoc.x
+            this.lastHeroLightY = pLoc.y
+          } catch {
+            this.heroPresenceLight = null
+          }
+        }
+      }
+
+      if (this.transientLights.length > 0) {
+        const perfNow = performance.now()
+        for (let i = this.transientLights.length - 1; i >= 0; i--) {
+          const tl = this.transientLights[i]!
+          const progress = (perfNow - tl.startedAtMs) / tl.durationMs
+          if (progress >= 1) {
+            try {
+              const h = tl.handle as unknown as { remove?: () => void; destroy?: () => void }
+              if (typeof h.remove === 'function') h.remove()
+              else h.destroy?.()
+            } catch {
+              // Already removed
+            }
+            if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
+              tl.bloomSprite.removeFromParent()
+              tl.bloomSprite.destroy()
+            }
+            this.transientLights.splice(i, 1)
+            continue
+          }
+          const falloff = (1 - progress) * (1 - progress)
+          if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
+            tl.bloomSprite.alpha = 0.52 * falloff
+          }
+          try {
+            tl.handle.update({
+              location: tl.location,
+              offset: tl.offset,
+              rgb: [
+                Math.round(tl.baseRgb[0] * falloff),
+                Math.round(tl.baseRgb[1] * falloff),
+                Math.round(tl.baseRgb[2] * falloff),
+              ],
+              enabled: true,
+              dark: false,
+            })
+          } catch {
+            this.transientLights.splice(i, 1)
+          }
+        }
+      }
+
+      if (nowMs - this.lastLightFlickerMs < 100) return
+      this.lastLightFlickerMs = nowMs
+      const tSec = nowMs * 0.001
+
+      for (let i = 0; i < this.dynamicLights.length; i++) {
+        const entry = this.dynamicLights[i]!
+        if (!entry.enabled || entry.flickerMode === 'steady') continue
+        const lx = 40 * (entry.location[0] - entry.location[1]) + entry.offset[0]
+        const ly = 20 * (entry.location[0] + entry.location[1]) + entry.offset[1]
+        if (Math.abs(lx - centerX) > 1080 || Math.abs(ly - centerY) > 780) continue
+        const wave =
+          entry.flickerMode === 'fire'
+            ? 0.92 + 0.09 * Math.sin(tSec * 9.7 + entry.phaseSeed) * Math.cos(tSec * 5.3 + entry.phaseSeed * 0.7)
+            : 0.98 + 0.035 * Math.sin(tSec * 4.1 + entry.phaseSeed)
+        const nextR = Math.max(0, Math.min(255, Math.round(entry.baseRgb[0] * wave)))
+        const nextG = Math.max(0, Math.min(255, Math.round(entry.baseRgb[1] * wave)))
+        const nextB = Math.max(
+          0,
+          Math.min(255, Math.round(entry.baseRgb[2] * (entry.flickerMode === 'fire' ? wave * 0.96 : wave))),
+        )
         if (entry.bloomSprite && !entry.bloomSprite.destroyed) {
           entry.bloomSprite.alpha = (entry.flickerMode === 'fire' ? 0.65 : 0.88) * wave
         }
-        dirty = true
-      } catch {
-        // Skip retired light handle
-      }
-    }
-
-    if (this.transientLights.length > 0) {
-      const perfNow = performance.now()
-      for (let i = this.transientLights.length - 1; i >= 0; i--) {
-        const tl = this.transientLights[i]!
-        const progress = (perfNow - tl.startedAtMs) / tl.durationMs
-        if (progress >= 1) {
-          try {
-            const h = tl.handle as unknown as { remove?: () => void; destroy?: () => void }
-            if (typeof h.remove === 'function') h.remove()
-            else h.destroy?.()
-          } catch {
-            // Already removed
-          }
-          if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
-            tl.bloomSprite.removeFromParent()
-            tl.bloomSprite.destroy()
-          }
-          this.transientLights.splice(i, 1)
-          dirty = true
+        if (
+          entry.lastR !== undefined &&
+          Math.abs(nextR - entry.lastR) < 4 &&
+          Math.abs(nextG - (entry.lastG ?? nextG)) < 4 &&
+          Math.abs(nextB - (entry.lastB ?? nextB)) < 4
+        ) {
           continue
         }
-        const falloff = (1 - progress) * (1 - progress)
-        if (tl.bloomSprite && !tl.bloomSprite.destroyed) {
-          tl.bloomSprite.alpha = 0.52 * falloff
-        }
+        entry.lastR = nextR
+        entry.lastG = nextG
+        entry.lastB = nextB
         try {
-          tl.handle.update({
-            location: [...tl.location],
-            offset: [...tl.offset],
-            rgb: [
-              Math.round(tl.baseRgb[0] * falloff),
-              Math.round(tl.baseRgb[1] * falloff),
-              Math.round(tl.baseRgb[2] * falloff),
-            ],
+          entry.handle.update({
+            location: entry.location,
+            offset: entry.offset,
+            rgb: [nextR, nextG, nextB],
             enabled: true,
-            dark: false,
+            dark: entry.dark,
           })
-          dirty = true
         } catch {
-          this.transientLights.splice(i, 1)
+          // Skip retired light handle
         }
       }
-    }
-
-    // Keep hero night-readability / torch light tracking the player smoothly
-    if (this.heroPresenceLight) {
-      const pLoc = this.client.player?.base?.location
-      if (pLoc && Number.isFinite(pLoc.x) && Number.isFinite(pLoc.y)) {
-        const heroNight = this.currentWorldUnderground || this.currentWorldHour >= 19 || this.currentWorldHour < 6
-        const heroEnabled = heroNight && (this.currentTorchActive || enhanced)
-        const heroRgb: readonly [number, number, number] = this.currentTorchActive
-          ? [238, 192, 124]
-          : [58, 62, 74]
-        try {
-          this.heroPresenceLight.update({
-            location: [pLoc.x, pLoc.y],
-            offset: [0, 0],
-            rgb: [...heroRgb],
-            enabled: heroEnabled,
-            dark: false,
-          })
-          dirty = true
-        } catch {
-          this.heroPresenceLight = null
-        }
-      }
-    }
-
-    if (dirty) {
-      this.lightLayer.update()
+      // Note: Do NOT call `this.lightLayer.update()` here before `this.renderer.update(time, delta)`!
+      // `PixiRenderer.update` runs `viewport.update(dt)` and then calls `lightLayer.update()` once with the final camera matrix.
+    } finally {
+      rendererProfile.end(span)
     }
   }
 
@@ -2366,6 +2589,36 @@ export default class Scene {
     }
   }
 
+  private wallLightPosition(entity: Entity, sprite: Sprite): { x: number; y: number } {
+    const loc = entity?.base?.location
+    if (loc && Number.isFinite(loc.x) && Number.isFinite(loc.y)) {
+      const meta = sprite?.meta as { rawId?: unknown; side?: unknown } | undefined
+      const cur = entity.visual?.classes?.current as { rawId?: unknown; side?: unknown } | undefined
+      const rawId = meta?.rawId ?? cur?.rawId
+      const sideCandidate =
+        typeof rawId === 'number' && Number.isFinite(rawId) ? (rawId >>> 11) & 7 : (meta?.side ?? cur?.side)
+      if (typeof sideCandidate === 'number' && sideCandidate >= 0 && sideCandidate <= 7) {
+        const quadrant = Math.floor(sideCandidate / 2)
+        return {
+          x: 40 * (loc.x - loc.y) + (quadrant < 2 ? 20 : -20),
+          y: 20 * (loc.x + loc.y) + (quadrant === 1 || quadrant === 2 ? 10 : -10),
+        }
+      }
+      return {
+        x: 40 * (loc.x - loc.y),
+        y: 20 * (loc.x + loc.y),
+      }
+    }
+    const iso = sprite?.iso
+    if (iso && Number.isFinite(iso.isoX) && Number.isFinite(iso.isoY)) {
+      return {
+        x: iso.isoX - iso.isoY,
+        y: (iso.isoX + iso.isoY) / 2,
+      }
+    }
+    return { x: 0, y: 0 }
+  }
+
   applyEntityLighting(entity: Entity, sprite: Sprite) {
     // Unlit and original blend effects bypass illumination while remaining in
     // the same depth-sorted object container, so walls can still cover them.
@@ -2377,7 +2630,14 @@ export default class Scene {
     ) {
       const selected = this.lightLayer.dualAmbient ? () => this.objectLightEnvironment(entity) : 'outdoor'
       if (String(entity.base.type) === 'Wall') {
-        this.lightLayer.addTarget(sprite.iso, selected)
+        // In Enhanced mode (`lightingPreset === 'enhanced'`), sample each 1-tile wall segment via
+        // `addSampledTarget` on both dynamic-world maps and constant-ambient dungeons instead of attaching
+        // an individual Pixi `FilterPipe` per wall sprite (eliminating 160+ offscreen RTT passes per frame).
+        if (this.lightingPreset === 'enhanced' && !this.authoritativeAmbient) {
+          this.lightLayer.addSampledTarget(sprite.iso, () => this.wallLightPosition(entity, sprite), selected)
+        } else {
+          this.lightLayer.addTarget(sprite.iso, selected)
+        }
       } else {
         this.lightLayer.addSampledTarget(sprite.iso, () => objectLightPosition(entity, sprite), selected)
       }
@@ -3298,6 +3558,13 @@ export default class Scene {
    */
   sortGroups(groups: Parameters<Projector['topologicalSort']>[0]) {
     this.iso.topologicalSort(groups)
+  }
+
+  destroyEnhancedVisualLayers(): void {
+    this.waterReflectionLayer?.destroy()
+    this.waterReflectionLayer = null
+    this.steampunkParticleLayer?.destroy()
+    this.steampunkParticleLayer = null
   }
 
   static stringToColor(value: string | number | null | undefined): number | undefined {

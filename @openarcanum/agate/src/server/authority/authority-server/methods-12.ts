@@ -1696,9 +1696,11 @@ export function _m_publish(
       }
       const coalesce = state
       const now = performance.now()
-      if (!flushCoalesced && now - coalesce.lastFanoutAtMs < PUBLISH_COALESCE_MS) {
+      if (!flushCoalesced) {
         if (!coalesce.timer) {
-          const delay = Math.max(1, PUBLISH_COALESCE_MS - (now - coalesce.lastFanoutAtMs))
+          const windowMs = allSockets.length >= 8 ? 50 : PUBLISH_COALESCE_MS
+          const elapsed = now - coalesce.lastFanoutAtMs
+          const delay = elapsed >= windowMs ? 0 : Math.max(1, Math.ceil(windowMs - elapsed))
           coalesce.timer = setTimeout(() => {
             coalesce.timer = null
             if (_self.stopped || !_self.started) return
@@ -1717,6 +1719,7 @@ export function _m_publish(
       clearPublishCoalesce(_self)
     }
     const multiplayerFastTicks = _self.hostPolicy.maxPlayers > 1
+    const fastTickCache = multiplayerFastTicks ? new Map<string, WorldFastTickEvent | null>() : null
     for (const socket of allSockets) {
       if (!socket.data.joined) continue
       let snapshot: ReturnType<AuthorityServer['getSnapshot']>
@@ -1744,71 +1747,79 @@ export function _m_publish(
             ? getOrCreateSocketSnapshotEncoder(socket).encode(snapshot as unknown as Record<string, unknown>)
             : snapshot
         socket.emit('authority:snapshot', wirePayload)
-        if (multiplayerFastTicks && snapshot && isWireTransportSocket(socket)) {
-          const fastEntries: FastTickActorEntry[] = []
-          const resById = new Map<
-            string,
-            { hitPoints: number; maxHitPoints: number; fatiguePoints: number; maxFatigue: number; life: string }
-          >()
-          for (const r of snapshot.resources?.actors ?? []) {
-            resById.set(r.id, r)
-          }
-          const inCombatIds = new Set((snapshot.combat?.actors ?? []).map(a => a.id))
-          for (const act of snapshot.actors) {
-            if (fastEntries.length >= 24) break
-            const res = resById.get(act.id)
-            const alive = res ? res.life !== 'dead' : true
-            const moving = act.movement !== null
-            const inCombat = inCombatIds.has(act.id)
-            fastEntries.push({
-              id: act.id,
-              x: act.location[0],
-              y: act.location[1],
-              progressQ8: act.movement
-                ? Math.max(0, Math.min(65535, Math.round((act.movement.progress % 256) * 256)))
-                : 0,
-              facing: act.sourcePose?.direction ?? 0,
-              flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
-              hp: res ? res.hitPoints : -1,
-              maxHp: res ? res.maxHitPoints : -1,
-              fatigue: res ? res.fatiguePoints : -1,
-              maxFatigue: res ? res.maxFatigue : -1,
-            })
-          }
-          for (const npc of snapshot.npcs) {
-            if (fastEntries.length >= 24) break
-            const moving = npc.movement !== null || npc.sourcePose !== null
-            const inCombat = inCombatIds.has(npc.id)
-            if (!moving && !inCombat) continue
-            const res = resById.get(npc.id)
-            const alive = res ? res.life !== 'dead' : true
-            fastEntries.push({
-              id: npc.id,
-              x: npc.location[0],
-              y: npc.location[1],
-              progressQ8: npc.movement
-                ? Math.max(
-                    0,
-                    Math.min(65535, Math.round((npc.movement.elapsedMs / Math.max(1, npc.movement.durationMs)) * 256)),
-                  )
-                : 0,
-              facing: npc.sourcePose?.direction ?? 0,
-              flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
-              hp: res ? res.hitPoints : -1,
-              maxHp: res ? res.maxHitPoints : -1,
-              fatigue: res ? res.fatiguePoints : -1,
-              maxFatigue: res ? res.maxFatigue : -1,
-            })
-          }
-          if (fastEntries.length > 0) {
-            const fastTick: WorldFastTickEvent = {
-              version: PROTOCOL_VERSION,
-              mapId: snapshot.mapId,
-              mapEpoch: snapshot.mapEpoch ?? 1,
-              revision: snapshot.revision,
-              serverTimeMs: serverTime,
-              entries: fastEntries,
+        if (multiplayerFastTicks && snapshot && isWireTransportSocket(socket) && fastTickCache) {
+          const cacheKey = `${snapshot.mapId}:${snapshot.mapEpoch ?? 1}:${snapshot.revision}`
+          let fastTick = fastTickCache.get(cacheKey)
+          if (fastTick === undefined) {
+            const fastEntries: FastTickActorEntry[] = []
+            const resById = new Map<
+              string,
+              { hitPoints: number; maxHitPoints: number; fatiguePoints: number; maxFatigue: number; life: string }
+            >()
+            for (const r of snapshot.resources?.actors ?? []) {
+              resById.set(r.id, r)
             }
+            const inCombatIds = new Set((snapshot.combat?.actors ?? []).map(a => a.id))
+            for (const act of snapshot.actors) {
+              if (fastEntries.length >= 24) break
+              const res = resById.get(act.id)
+              const alive = res ? res.life !== 'dead' : true
+              const moving = act.movement !== null
+              const inCombat = inCombatIds.has(act.id)
+              fastEntries.push({
+                id: act.id,
+                x: act.location[0],
+                y: act.location[1],
+                progressQ8: act.movement
+                  ? Math.max(0, Math.min(65535, Math.round((act.movement.progress % 256) * 256)))
+                  : 0,
+                facing: act.sourcePose?.direction ?? 0,
+                flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
+                hp: res ? res.hitPoints : -1,
+                maxHp: res ? res.maxHitPoints : -1,
+                fatigue: res ? res.fatiguePoints : -1,
+                maxFatigue: res ? res.maxFatigue : -1,
+              })
+            }
+            for (const npc of snapshot.npcs) {
+              if (fastEntries.length >= 24) break
+              const moving = npc.movement !== null || npc.sourcePose !== null
+              const inCombat = inCombatIds.has(npc.id)
+              if (!moving && !inCombat) continue
+              const res = resById.get(npc.id)
+              const alive = res ? res.life !== 'dead' : true
+              fastEntries.push({
+                id: npc.id,
+                x: npc.location[0],
+                y: npc.location[1],
+                progressQ8: npc.movement
+                  ? Math.max(
+                      0,
+                      Math.min(65535, Math.round((npc.movement.elapsedMs / Math.max(1, npc.movement.durationMs)) * 256)),
+                    )
+                  : 0,
+                facing: npc.sourcePose?.direction ?? 0,
+                flags: (alive ? 1 : 0) | (moving ? 2 : 0) | (inCombat ? 4 : 0),
+                hp: res ? res.hitPoints : -1,
+                maxHp: res ? res.maxHitPoints : -1,
+                fatigue: res ? res.fatiguePoints : -1,
+                maxFatigue: res ? res.maxFatigue : -1,
+              })
+            }
+            fastTick =
+              fastEntries.length > 0
+                ? {
+                    version: PROTOCOL_VERSION,
+                    mapId: snapshot.mapId,
+                    mapEpoch: snapshot.mapEpoch ?? 1,
+                    revision: snapshot.revision,
+                    serverTimeMs: serverTime,
+                    entries: fastEntries,
+                  }
+                : null
+            fastTickCache.set(cacheKey, fastTick)
+          }
+          if (fastTick) {
             socket.emit('authority:fast-tick', fastTick)
           }
         }

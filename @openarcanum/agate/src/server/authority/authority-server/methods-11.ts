@@ -1495,21 +1495,23 @@ export function _m__p_buildPartyPresence(_self: AuthorityServer): readonly BetaR
   for (const p of _self.sessions?.listPlayers() ?? []) {
     if (p.actorId === ACTOR_ID || !p.connected) continue
     const guestState = _self.actorStates.ensureActor(p.actorId, p.displayName)
-    out.push({
-      actorId: p.actorId,
-      playerId: p.playerId,
-      displayName: guestState.name || p.displayName,
-      mapId: p.mapId,
-      location: p.location,
-      hp: guestState.hitPoints,
-      maxHp: guestState.maxHitPoints,
-      prowling: guestState.prowling,
-      inCombat: combatActive,
-      alive: guestState.alive,
-      portraitId: guestState.portraitId,
-    })
+    out.push(
+      Object.freeze({
+        actorId: p.actorId,
+        playerId: p.playerId,
+        displayName: guestState.name || p.displayName,
+        mapId: p.mapId,
+        location: p.location,
+        hp: guestState.hitPoints,
+        maxHp: guestState.maxHitPoints,
+        prowling: guestState.prowling,
+        inCombat: combatActive,
+        alive: guestState.alive,
+        portraitId: guestState.portraitId,
+      }),
+    )
   }
-  return out
+  return Object.freeze(out) as unknown as BetaRemoteActorPresence[]
 }
 
 const BETA_BROADCAST_COALESCE_MS = 16
@@ -1565,21 +1567,14 @@ export function _m__p_broadcastBetaSnapshots(_self: AuthorityServer): void {
     betaBroadcastState.set(_self, state)
   }
   const now = performance.now()
-  if (now - state.lastAtMs >= BETA_BROADCAST_COALESCE_MS) {
-    if (state.timer) {
-      clearTimeout(state.timer)
-      state.timer = null
-    }
-    state.lastAtMs = now
-    flushBetaSnapshots(_self)
-    return
-  }
   if (!state.timer) {
-    const delay = Math.max(1, BETA_BROADCAST_COALESCE_MS - (now - state.lastAtMs))
+    const windowMs = peerCount >= 8 ? 100 : BETA_BROADCAST_COALESCE_MS
+    const elapsed = now - state.lastAtMs
+    const delay = elapsed >= windowMs ? 0 : Math.max(1, Math.ceil(windowMs - elapsed))
     state.timer = setTimeout(() => {
-      state.timer = null
+      state!.timer = null
       if (_self.stopped) return
-      state.lastAtMs = performance.now()
+      state!.lastAtMs = performance.now()
       flushBetaSnapshots(_self)
     }, delay)
     state.timer.unref?.()
@@ -2049,7 +2044,7 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
     _self.io?.to('authority:joined').emit('authority:ending', endingPayload)
     _self.udpServer?.to('authority:joined').emit('authority:ending', endingPayload)
   }
-  if (outcome.mutated) {
+  if (outcome.mutated || mapTransition?.availableInLoadedWorld || Boolean(portalToggleResult)) {
     _self.publish(true)
     _self._p_broadcastBetaSnapshots()
   }

@@ -2,6 +2,7 @@
 
 // Runtime paths are resolved in Electron's preload, not baked into UI artifacts.
 const config = require('../config.json') as import('../ember-electron/desktop-contracts.cjs').ProjectConfig
+const pkg = require('../package.json') as { version?: string }
 
 module.exports = function (environment: string) {
   let ENV: {
@@ -31,6 +32,7 @@ module.exports = function (environment: string) {
     APP: {
       // Here you can pass flags/options to your application instance
       // when it is created
+      version: typeof pkg.version === 'string' && pkg.version.trim() ? pkg.version.trim() : '1.1.0',
     },
   }
 

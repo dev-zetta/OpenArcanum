@@ -1700,8 +1700,31 @@ export async function lootCurrentContainer(
         b.pushLog(`Looted ${coins} gold coins.`)
         continue
       }
-      if (!b.lootedRetailItems.some(existing => existing.id === item.id)) {
-        b.lootedRetailItems.push(item)
+      let normalizedItem = item
+      if (container.targetId === '__area_loot_3t__') {
+        if (item.id.startsWith('ground::')) {
+          const dropKey = item.id.slice('ground::'.length)
+          const drop = b.droppedWorldItems.get(dropKey)
+          if (drop) normalizedItem = drop.item
+          b.droppedWorldItems.delete(dropKey)
+        } else {
+          const sep = item.id.indexOf('::')
+          if (sep > 0) {
+            const srcCorpse = item.id.slice(0, sep)
+            const origId = item.id.slice(sep + 2)
+            normalizedItem = { ...item, id: origId }
+            const corpseInv = b.retailLootInventories.get(srcCorpse)
+            if (corpseInv) {
+              b.retailLootInventories.set(
+                srcCorpse,
+                corpseInv.filter(ci => ci.id !== origId),
+              )
+            }
+          }
+        }
+      }
+      if (!b.lootedRetailItems.some(existing => existing.id === normalizedItem.id)) {
+        b.lootedRetailItems.push(normalizedItem)
       }
       if (item.id.includes('A4CE79E3') || item.label.toLowerCase().includes('saint mannox')) {
         b.knownRumorIds.add(2004)

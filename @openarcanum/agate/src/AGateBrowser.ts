@@ -3,7 +3,7 @@ import AGateEngine from './AGate'
 import Utils from './shared/misc/Utils'
 import { staticGuiScripts } from './client/browser-shims/gui-scripts'
 import ArcanumHudController, { resolveHotkeyAction, validateLobbyConfig } from './client/ArcanumHudController'
-import ClientAudioEngine from './client/ClientAudioEngine'
+import ClientAudioEngine, { inferAcousticZoneFromArea, type AcousticZoneKind } from './client/ClientAudioEngine'
 import MultiplayerClientSession from './client/MultiplayerClientSession'
 import {
   MasterServerClient,
@@ -23,6 +23,8 @@ export {
   resolveHotkeyAction,
   validateLobbyConfig,
   ClientAudioEngine,
+  inferAcousticZoneFromArea,
+  type AcousticZoneKind,
   MultiplayerClientSession,
   MasterServerClient,
   MasterServerClientError,
@@ -295,6 +297,88 @@ export {
   createSocketSnapshotStreamDecoder,
   installSocketDeltaDecoder,
 } from './shared/network/SnapshotDeltaCodec'
+export {
+  CLIENT_PRESENTATION_CLASSIC,
+  CLIENT_PRESENTATION_ENHANCED,
+  SERVER_RULESET_ENHANCED,
+  SERVER_RULESET_PERSISTENT_WORLD,
+  SERVER_RULESET_VANILLA_1074,
+  formatClientPresentationLabel,
+  formatServerRulesetLabel,
+  parseServerRulesetLabel,
+  presetToServerRulesetPolicy,
+  resolveClientPresentationProfile,
+  resolveServerRulesetPolicy,
+  toggleClientPresentationPreset,
+  type ClientHudLayoutMode,
+  type ClientPresentationPreset,
+  type ClientPresentationProfile,
+  type ClientUpscalingMode,
+  type ServerRulesPreset,
+  type ServerRulesetPolicy,
+} from './shared/ModernizationProfiles'
+export {
+  DEFAULT_AUTO_PAUSE_CONFIG,
+  FOLLOWER_GAMBIT_PRESETS,
+  canPackUpDeployedConstructOrTrap,
+  computeCharacterRespecCostGold,
+  computeEnhancedCraftedBatchQuantity,
+  computeEnhancedTechDeviceDamage,
+  computeTotalEarnedCharacterPointsForLevel,
+  evaluateActiveMartialManeuver,
+  evaluateAutoPauseTrigger,
+  evaluateFollowerGambitDecision,
+  formatFollowerGambitPresetLabel,
+  type AutoPauseConfig,
+  type AutoPauseTriggerKind,
+  type FollowerGambitAction,
+  type FollowerGambitCondition,
+  type FollowerGambitEvalContext,
+  type FollowerGambitPresetId,
+  type FollowerGambitSlot,
+  type MartialManeuverKind,
+  type MartialManeuverResult,
+} from './shared/combat/EnhancedGameplayRules'
+export {
+  DEFAULT_COMBAT_BUBBLE_RADIUS_TILES,
+  MAX_TACTICAL_PINGS,
+  PARTY_SPECIALIST_EARSHOT_TILES,
+  SpatialCombatBubbleLedger,
+  TACTICAL_PING_TTL_MS,
+  buildPersistentWorldTarantianPages,
+  computeRegionalPolarityShift,
+  evaluatePartySpecialistAssist,
+  pruneAndAppendTacticalPing,
+  type ClockworkVendorListing,
+  type ClockworkVendorRecord,
+  type CombatBubbleSnapshot,
+  type DmBroadcastSnapshot,
+  type DungeonInstanceResetRecord,
+  type PartySpecialistCandidate,
+  type RegionalPolarityRecord,
+  type TacticalGroundPing,
+  type TacticalPingKind,
+} from './shared/network/PersistentWorldSystems'
+export {
+  ARCANUM_LORE_CODEX,
+  TROIKA_DIALOGUE_SKILL_BY_INDEX,
+  annotateHtmlWithLoreCodex,
+  buildTurnBasedApPathPreview,
+  extractRetailDialogueCheckTags,
+  inferAoeBlastRadiusTiles,
+  type LoreCodexEntry,
+  type TacticalPathStep,
+} from './shared/ui/LoreCodexAndTacticalTelegraphs'
+export {
+  buildAptitudeComparisonTooltip,
+  classifyInventoryItemCategory,
+  filterAndSortBackpackItems,
+  matchPinnedSchematicIngredient,
+  type AptitudeComparisonInput,
+  type CategorizableItemLike,
+  type InventoryFilterCategory,
+  type PinnedSchematicNeed,
+} from './shared/ui/InventoryCraftingQol'
 export {
   classifyRuntimeEncumbranceTier,
   computeOriginalCritterMoveFps,

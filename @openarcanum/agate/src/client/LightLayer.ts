@@ -659,29 +659,46 @@ export default class LightLayer {
       choice = environment(selected)
     const ambient = choice === 'indoor' ? this.indoorBuffer?.ambient : this.ambient
     if (!ambient) throw new Error('Indoor light buffer unavailable')
-    const rgb = ambient.slice()
-    const masks = this.ownedLights
-      ? [...this.ownedLights.values()].map(entry => ({ sprite: entry.sprite, dark: entry.snapshot.dark }))
-      : [...this.maskPixels.keys()].map(sprite => ({ sprite, dark: false }))
-    for (const { sprite, dark } of masks) {
+    let r = ambient[0]!
+    let g = ambient[1]!
+    let b = ambient[2]!
+
+    const applySpriteLight = (sprite: PixiSprite, dark: boolean) => {
       const pixels = this.maskPixels.get(sprite)
-      if (!pixels || sprite.destroyed || sprite.visible === false) continue
-      const pixel = texturePixel(
-        sprite.texture,
-        pixels,
-        position.x - sprite.x + sprite.anchor.x * sprite.texture.orig.width,
-        position.y - sprite.y + sprite.anchor.y * sprite.texture.orig.height,
-      )
-      if (!pixel || !pixel[3]) continue
+      if (!pixels || sprite.destroyed || sprite.visible === false) return
+      const orig = sprite.texture.orig
+      const localX = position.x - sprite.x + sprite.anchor.x * orig.width
+      if (localX < 0 || localX >= orig.width) return
+      const localY = position.y - sprite.y + sprite.anchor.y * orig.height
+      if (localY < 0 || localY >= orig.height) return
+      const pixel = texturePixel(sprite.texture, pixels, localX, localY)
+      if (!pixel || !pixel[3]) return
+      const alpha = pixel[3]
       const tint = sprite.tint
-      const color = [(tint >> 16) & 255, (tint >> 8) & 255, tint & 255]
-      for (let channel = 0; channel < 3; channel++) {
-        // Original palette multiplication truncates before each ordered clamp.
-        const contribution = Math.floor((pixel[channel] * pixel[3] * color[channel]) / (255 * 255))
-        rgb[channel] = dark ? Math.max(0, rgb[channel] - contribution) : Math.min(255, rgb[channel] + contribution)
+      const c0 = Math.floor((pixel[0]! * alpha * ((tint >> 16) & 255)) / 65025)
+      const c1 = Math.floor((pixel[1]! * alpha * ((tint >> 8) & 255)) / 65025)
+      const c2 = Math.floor((pixel[2]! * alpha * (tint & 255)) / 65025)
+      if (dark) {
+        r = Math.max(0, r - c0)
+        g = Math.max(0, g - c1)
+        b = Math.max(0, b - c2)
+      } else {
+        r = Math.min(255, r + c0)
+        g = Math.min(255, g + c1)
+        b = Math.min(255, b + c2)
       }
     }
-    return rgb.map(channel => Math.min(255, channel))
+
+    if (this.ownedLights) {
+      for (const entry of this.ownedLights.values()) {
+        applySpriteLight(entry.sprite, entry.snapshot.dark)
+      }
+    } else {
+      for (const sprite of this.maskPixels.keys()) {
+        applySpriteLight(sprite, false)
+      }
+    }
+    return [Math.min(255, r), Math.min(255, g), Math.min(255, b)]
   }
 
   updateSampledTargets() {
@@ -691,6 +708,7 @@ export default class LightLayer {
         this.targetEnvironments.delete(target)
         continue
       }
+      if (target.visible === false) continue
       const choice = environment(entry.getEnvironment())
       if (this.destroyed || this.targetEnvironments.get(target) !== entry) return
       if (choice !== entry.environment) {
@@ -709,6 +727,8 @@ export default class LightLayer {
         this.sampledTargets.delete(target)
         continue
       }
+      // Frustum-culled off-screen objects retain their stale revision and refresh immediately on first visible frame.
+      if (target.visible === false) continue
       const position = point(entry.getWorldPoint(), 'sample position')
       if (this.destroyed || this.sampledTargets.get(target) !== entry) return
       const choice = environment(entry.getEnvironment())
@@ -722,7 +742,14 @@ export default class LightLayer {
         previous.revision !== this.revision
       ) {
         target.tint = multiplyTint(entry.originalTint, this.sampleColor(position, choice))
-        entry.previous = { ...position, environment: choice, revision: this.revision }
+        if (previous) {
+          previous.x = position.x
+          previous.y = position.y
+          previous.environment = choice
+          previous.revision = this.revision
+        } else {
+          entry.previous = { x: position.x, y: position.y, environment: choice, revision: this.revision }
+        }
       }
     }
   }

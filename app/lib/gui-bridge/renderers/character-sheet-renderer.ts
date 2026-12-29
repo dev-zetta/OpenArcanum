@@ -83,6 +83,10 @@ export interface CharacterSheetRendererHost {
   readonly resolveNpcPortraitUrl: (name: string, fallbackSprite?: string) => string | null
   readonly resolveSpellIconUrl: (college: string, tier: number) => string | null
   readonly scheduleSync: (delayMs?: number) => void
+  readonly enhancedRulesEnabled?: boolean
+  readonly getCompanionGambitLabel?: (name: string) => string
+  readonly cycleCompanionGambitPreset?: (name: string) => void
+  readonly requestHeroRespec?: () => Promise<void>
 }
 
 export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void {
@@ -142,13 +146,17 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     if (compProf) {
       const compPortUrl = ctx.resolveNpcPortraitUrl(compProf.name, compProf.portraitFallback)
       const compNameBmp = renderBitmapTextHtml(mgr, 'morph15font', compProf.name, { color: '#f4d258' })
+      const gambitBtn =
+        ctx.enhancedRulesEnabled && ctx.cycleCompanionGambitPreset
+          ? `<span class="oa-char-autoscheme-bar"><button type="button" class="oa-char-scheme-cycle" data-comp-gambit="${escapeHtml(compProf.name)}" title="Cycle Programmable AI Gambit Matrix for ${escapeHtml(compProf.name)}">⚙ ${escapeHtml(ctx.getCompanionGambitLabel?.(compProf.name) ?? 'Healer (<50% HP)')}</button></span>`
+          : ''
       const compHtml = `
         <div class="oa-char-id-plaque oa-char-id-plaque--authentic" data-hero-name="${escapeHtml(compProf.name)}" data-hero-race="${escapeHtml(compProf.race)}" data-hero-gender="${escapeHtml(compProf.gender)}" data-hero-age="${compProf.age}">
           <div class="oa-char-nameplate-port" title="${escapeHtml(compProf.name)} (${escapeHtml(compProf.schemeTitle)})">
             ${compPortUrl ? `<img src="${escapeHtml(compPortUrl)}" alt="${escapeHtml(compProf.name)}" />` : ''}
           </div>
           <div class="oa-char-nameplate-meta">
-            <div class="oa-char-nameplate-title">${compNameBmp}</div>
+            <div class="oa-char-nameplate-title"><span>${compNameBmp}</span>${gambitBtn}</div>
             <div class="oa-char-nameplate-cols">
               <div>
                 <div>Level: ${effLevel}</div>
@@ -163,7 +171,12 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             </div>
           </div>
         </div>`
-      setOverlayHtml(idHost, compHtml)
+      setOverlayHtml(idHost, compHtml, () => {
+        idHost.querySelector<HTMLButtonElement>('[data-comp-gambit]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          ctx.cycleCompanionGambitPreset?.(compProf.name)
+        })
+      })
     } else {
       const liveCp = ctx.latestCharacter?.supported ? ctx.latestCharacter.unspentPoints : 0
       const cp = snap?.actor.unspentPoints ?? liveCp
@@ -181,11 +194,16 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             ${portUrl ? `<img src="${escapeHtml(portUrl)}" alt="" />` : ''}
           </button>
           <div class="oa-char-nameplate-meta">
-            <div class="oa-char-nameplate-title">
+            <div class="oa-char-nameplate-title" style="flex-wrap:wrap;max-width:272px;row-gap:1px">
               <span>${heroNameBmp}</span>
               <span class="oa-char-autoscheme-bar">
-                <button type="button" class="oa-char-scheme-cycle" data-cycle-scheme="1" title="Cycle Auto-Level Scheme (${escapeHtml(curScheme?.name ?? 'Melee & Dodge')})">⚙ ${escapeHtml(curScheme?.name ?? 'Melee & Dodge')}</button>
+                <button type="button" class="oa-char-scheme-cycle" data-cycle-scheme="1" title="Cycle Auto-Level Scheme (${escapeHtml(curScheme?.name ?? 'Melee & Dodge')})">⚙ ${escapeHtml(curScheme?.name.split(' ')[0] ?? 'Melee')}</button>
                 <button type="button" class="oa-char-scheme-apply${cp > 0 ? ' is-ready' : ''}" data-apply-scheme="1" title="Auto-spend ${cp} Character Points using ${escapeHtml(curScheme?.name ?? 'Scheme')}">Auto</button>
+                ${
+                  ctx.enhancedRulesEnabled && ctx.requestHeroRespec
+                    ? `<button type="button" class="oa-char-scheme-cycle" data-hero-respec="1" title="Gypsy / University Respec — refund all Character Points (Enhanced Rules)">↺ Respec</button>`
+                    : ''
+                }
               </span>
             </div>
             <div class="oa-char-nameplate-cols">
@@ -223,6 +241,10 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
         idHost.querySelector<HTMLButtonElement>('[data-apply-scheme]')?.addEventListener('click', e => {
           e.stopPropagation()
           void ctx.applyHeroAutoLevelScheme(ctx.state.selectedSchemeId)
+        })
+        idHost.querySelector<HTMLButtonElement>('[data-hero-respec]')?.addEventListener('click', e => {
+          e.stopPropagation()
+          void ctx.requestHeroRespec?.()
         })
       })
     }

@@ -8,6 +8,30 @@ import {
 import type { ActorSessionRecord } from '../ActorSessionStateStore'
 import type { BetaCommandContext, BetaCommandOutcome } from '../GameplayRuntime'
 import type { BetaExtendedRuntimeMaps } from './extended-checkpoint'
+import type { ServerRulesetPolicy } from '../../../shared/character/MultiplayerPvpRules'
+import {
+  FOLLOWER_GAMBIT_PRESETS,
+  canPackUpDeployedConstructOrTrap,
+  computeCharacterRespecCostGold,
+  computeEnhancedTechDeviceDamage,
+  computeTotalEarnedCharacterPointsForLevel,
+  evaluateActiveMartialManeuver,
+  evaluateFollowerGambitDecision,
+  type FollowerGambitPresetId,
+  type FollowerGambitSlot,
+  type MartialManeuverKind,
+} from '../../../shared/combat/EnhancedGameplayRules'
+import {
+  SpatialCombatBubbleLedger,
+  buildPersistentWorldTarantianPages,
+  computeRegionalPolarityShift,
+  evaluatePartySpecialistAssist,
+  pruneAndAppendTacticalPing,
+  type ClockworkVendorListing,
+  type DmBroadcastSnapshot,
+  type TacticalGroundPing,
+  type TacticalPingKind,
+} from '../../../shared/network/PersistentWorldSystems'
 
 export interface ExtendedRpgHandlerHost {
   readonly maps: BetaExtendedRuntimeMaps
@@ -17,6 +41,17 @@ export interface ExtendedRpgHandlerHost {
     string,
     Array<{ id: string; name: string; alignment: number; order: 'follow' | 'wait' | 'backoff' | 'attack'; exemptFromCap: boolean }>
   >
+  readonly ruleset?: ServerRulesetPolicy
+  readonly mmo?: {
+    readonly combatBubbles: SpatialCombatBubbleLedger
+    readonly getTacticalPings: () => readonly TacticalGroundPing[]
+    readonly setTacticalPings: (next: TacticalGroundPing[]) => void
+    readonly dmShroudActors: Set<string>
+    readonly getDmBroadcast: () => DmBroadcastSnapshot | null
+    readonly setDmBroadcast: (next: DmBroadcastSnapshot | null) => void
+    readonly worldClockDay: () => number
+    readonly lookupActor: (actorId: string) => ActorSessionRecord
+  }
   readonly state: { coopLootTurnIndex: number }
   readonly nextRollCounter: () => number
   readonly markTouched: () => void
@@ -1055,13 +1090,29 @@ export function executeExtendedRpgCommand(
     }
 
     case 'deploy-mechanical-trap': {
-      const action: 'deploy' | 'trigger' | 'disarm' =
-        raw.action === 'trigger' || raw.action === 'disarm' ? raw.action : 'deploy'
+      const action: 'deploy' | 'trigger' | 'disarm' | 'pickup' =
+        raw.action === 'trigger' || raw.action === 'disarm' || raw.action === 'pickup' ? raw.action : 'deploy'
       const trapName = typeof raw.trapName === 'string' && raw.trapName.trim() ? raw.trapName.trim() : 'Bear Trap'
       const trapId = typeof raw.trapId === 'string' && raw.trapId.trim() ? raw.trapId.trim() : `trap:${trapName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
       const targetName = typeof raw.targetName === 'string' && raw.targetName.trim() ? raw.targetName.trim() : 'Ailing Wolf'
       if (action === 'deploy') {
-        const damage = /explosive|electrocution/i.test(trapName) ? 45 : /spike/i.test(trapName) ? 30 : 22
+        const invTrapIdx = actor.inventory.findIndex(
+          it => it.name.toLowerCase() === trapName.toLowerCase() && it.quantity >= 1,
+        )
+        let consumedFromInventory = false
+        if (invTrapIdx >= 0) {
+          const cur = actor.inventory[invTrapIdx]!
+          if (cur.quantity > 1) cur.quantity -= 1
+          else actor.inventory.splice(invTrapIdx, 1)
+          consumedFromInventory = true
+        }
+        const baseDmg = /explosive|electrocution/i.test(trapName) ? 45 : /spike/i.test(trapName) ? 30 : 22
+        const damage = computeEnhancedTechDeviceDamage(
+          baseDmg,
+          actor.aptitude,
+          actor.attributes.intelligence ?? 8,
+          host.ruleset,
+        )
         const immobilizeRounds = /bear/i.test(trapName) ? 2 : 0
         const rec = {
           trapId,
@@ -1071,6 +1122,8 @@ export function executeExtendedRpgCommand(
           damage,
           immobilizeRounds,
           armed: true,
+          ownerActorId: ctx.actorId,
+          consumedFromInventory,
         }
         host.maps.deployedTraps.set(trapId, rec)
         host.markTouched()
@@ -1089,6 +1142,51 @@ export function executeExtendedRpgCommand(
       const trap = host.maps.deployedTraps.get(trapId)
       if (!trap || !trap.armed) {
         return { ok: false, code: 'NO_ARMED_TRAP', message: `No armed trap found for '${trapId}'.` }
+      }
+      if (action === 'pickup') {
+        if (!canPackUpDeployedConstructOrTrap('trap', 1, host.ruleset)) {
+          return {
+            ok: false,
+            code: 'RULESET_VANILLA_DISALLOWS_PICKUP',
+            message: 'Packing up deployed traps requires the Enhanced ruleset.',
+          }
+        }
+        if (trap.ownerActorId && trap.ownerActorId !== ctx.actorId) {
+          return {
+            ok: false,
+            code: 'NOT_TRAP_OWNER',
+            message: 'Only the technologist who deployed this trap can pack it up.',
+          }
+        }
+        trap.armed = false
+        host.maps.deployedTraps.delete(trapId)
+        const recoveredToInventory = Boolean(trap.consumedFromInventory)
+        if (recoveredToInventory) {
+          actor.inventory.push({
+            id: `recovered-${trapId}-${host.nextRollCounter()}`,
+            name: trap.trapName,
+            category: 'tech',
+            quantity: 1,
+            condition: 100,
+            maxCondition: 100,
+            weight: 6,
+            baseValue: 50,
+            identified: true,
+          })
+        }
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'deploy-mechanical-trap',
+            action: 'pickup',
+            trapId,
+            trapName: trap.trapName,
+            recoveredToInventory,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
       }
       trap.armed = false
       host.maps.deployedTraps.set(trapId, trap)
@@ -1739,6 +1837,18 @@ export function executeExtendedRpgCommand(
           !isConstruct && (mastered.includes('summoning') || mastered.includes('necromantic-black'))
             ? Math.max(1, Math.floor(rawUpkeep / 2))
             : rawUpkeep
+        let consumedFromInventory = false
+        if (isConstruct) {
+          const invConstructIdx = actor.inventory.findIndex(
+            it => it.name.toLowerCase() === name.toLowerCase() && it.quantity >= 1,
+          )
+          if (invConstructIdx >= 0) {
+            const cur = actor.inventory[invConstructIdx]!
+            if (cur.quantity > 1) cur.quantity -= 1
+            else actor.inventory.splice(invConstructIdx, 1)
+            consumedFromInventory = true
+          }
+        }
         const nextList = list.filter(a => a.id !== allyId)
         nextList.push({
           id: allyId,
@@ -1750,6 +1860,8 @@ export function executeExtendedRpgCommand(
           upkeepFatigue,
           order: 'follow',
           active: true,
+          ownerActorId: ctx.actorId,
+          consumedFromInventory,
         })
         host.maps.summonedAllies.set(ctx.actorId, nextList)
         host.markTouched()
@@ -1784,6 +1896,30 @@ export function executeExtendedRpgCommand(
       }
 
       if (action === 'dismiss') {
+        const packUp = raw.packUp === true
+        if (packUp) {
+          const hpRatio = ally.maxHp > 0 ? ally.hp / ally.maxHp : 0
+          if (!canPackUpDeployedConstructOrTrap(ally.kind, hpRatio, host.ruleset)) {
+            return {
+              ok: false,
+              code: 'CANNOT_PACK_UP_CONSTRUCT',
+              message: 'Only intact Mechanical Arachnids and Automatons can be packed up under Enhanced rules.',
+            }
+          }
+          if (ally.consumedFromInventory) {
+            actor.inventory.push({
+              id: `recovered-${ally.id}-${host.nextRollCounter()}`,
+              name: ally.name,
+              category: 'tech',
+              quantity: 1,
+              condition: Math.max(25, Math.round(hpRatio * 100)),
+              maxCondition: 100,
+              weight: 25,
+              baseValue: 350,
+              identified: true,
+            })
+          }
+        }
         ally.active = false
         host.maps.summonedAllies.set(ctx.actorId, list)
         host.markTouched()
@@ -1795,6 +1931,7 @@ export function executeExtendedRpgCommand(
             action,
             allyId,
             dismissed: true,
+            packedUpToInventory: packUp,
             activeAllies: list.filter(a => a.active).map(a => ({ ...a })),
             snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
           },
@@ -1941,8 +2078,68 @@ export function executeExtendedRpgCommand(
         }
       }
 
+      // Optional programmable Follower Gambit Preset evaluation under Enhanced rules
+      const persistedGambit =
+        comp.gambitPreset ??
+        host.maps.followerProgression.get(`${ctx.actorId}:${companionName.toLowerCase()}`)?.gambitPreset ??
+        null
+      const gambitPreset: FollowerGambitPresetId | null =
+        raw.gambitPreset === 'healer-conservative' ||
+        raw.gambitPreset === 'focus-hero-target' ||
+        raw.gambitPreset === 'ranged-hold' ||
+        raw.gambitPreset === 'aggressive-melee'
+          ? raw.gambitPreset
+          : persistedGambit
+      const customGambits: readonly FollowerGambitSlot[] | null = gambitPreset
+        ? FOLLOWER_GAMBIT_PRESETS[gambitPreset]
+        : null
+      const gambitDecision = customGambits
+        ? evaluateFollowerGambitDecision(
+            customGambits,
+            {
+              targetDowned,
+              targetHpPct,
+              selfFatigue: comp.manaFatigue,
+              selfMaxFatigue: 100,
+              targetTechAptitude,
+              canResurrect: comp.aptitude >= 10 && comp.manaFatigue >= 25,
+              canHeal:
+                autoHealEnabled &&
+                ((comp.aptitude >= 0 && comp.manaFatigue >= 10) || (comp.aptitude < 0 && comp.salvesRemaining > 0)),
+            },
+            host.ruleset,
+          )
+        : null
+
+      if (gambitDecision?.action === 'conserve-mana-and-charges' || gambitDecision?.action === 'hold-ranged-stance') {
+        const rangedDmg = Math.max(1, Math.round(baseAttackDamage * (1 - enemyAc / 100)))
+        comp.attacksPerformed += 1
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'evaluate-companion-ai-turn',
+            companionName: comp.name,
+            actionTaken: gambitDecision.action,
+            gambitSlotId: gambitDecision.matchedSlotId,
+            enemyName,
+            damageDealt: rangedDmg,
+            fatigueSpent: 0,
+            companionState: { ...comp },
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
+        }
+      }
+
       // 1. Priority: Resurrect downed ally if magickal companion has >= 25 fatigue (or tech Reanimator)
-      if (targetDowned && comp.aptitude >= 10 && comp.manaFatigue >= 25) {
+      if (
+        targetDowned &&
+        comp.aptitude >= 10 &&
+        comp.manaFatigue >= 25 &&
+        (!gambitDecision || gambitDecision.action === 'resurrect-ally')
+      ) {
         comp.manaFatigue -= 25
         comp.resurrectCount += 1
         const restoredHp = Math.max(1, Math.round(targetMaxHp * 0.5))
@@ -1968,8 +2165,13 @@ export function executeExtendedRpgCommand(
         }
       }
 
-      // 2. Priority: Auto-Heal injured party member (< 60% HP)
-      if (autoHealEnabled && !targetDowned && targetHpPct < 60) {
+      // 2. Priority: Auto-Heal injured party member (< 60% HP in Vanilla, or matching Gambit decision)
+      const healThresholdPct = gambitDecision
+        ? gambitDecision.action === 'cast-heal-or-salve'
+          ? 100
+          : 0
+        : 60
+      if (autoHealEnabled && !targetDowned && targetHpPct < healThresholdPct) {
         if (comp.aptitude >= 0 && comp.manaFatigue >= 10) {
           // Magickal Healing (Minor/Major Healing) — scales with companion aptitude, reduced by target Tech aptitude
           const spellName = comp.aptitude >= 40 ? 'Major Healing' : 'Minor Healing'
@@ -2047,6 +2249,732 @@ export function executeExtendedRpgCommand(
           snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'configure-follower-gambits': {
+      if (host.ruleset && !host.ruleset.followerGambits) {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_GAMBITS',
+          message: 'Programmable follower gambits require the Enhanced ruleset.',
+        }
+      }
+      const companionName =
+        typeof raw.companionName === 'string' && raw.companionName.trim() ? raw.companionName.trim() : 'Virgil'
+      const preset: FollowerGambitPresetId =
+        raw.preset === 'focus-hero-target' || raw.preset === 'ranged-hold' || raw.preset === 'aggressive-melee'
+          ? raw.preset
+          : 'healer-conservative'
+      const schemeOverride = typeof raw.scheme === 'string' && raw.scheme.trim() ? raw.scheme.trim() : undefined
+      const key = `${ctx.actorId}:${companionName.toLowerCase()}`
+      const existing = host.maps.followerProgression.get(key)
+      host.maps.followerProgression.set(key, {
+        name: companionName,
+        scheme: schemeOverride ?? existing?.scheme ?? 'auto',
+        level: existing?.level ?? actor.level,
+        xp: existing?.xp ?? actor.experiencePoints,
+        maxHp: existing?.maxHp ?? 44,
+        upgrades: existing?.upgrades ?? [],
+        gambitPreset: preset,
+      })
+      const aiList = host.maps.companionAiStates.get(ctx.actorId)
+      const matchedAi = aiList?.find(c => c.name.toLowerCase() === companionName.toLowerCase())
+      if (matchedAi) matchedAi.gambitPreset = preset
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'configure-follower-gambits',
+          companionName,
+          preset,
+          gambits: FOLLOWER_GAMBIT_PRESETS[preset],
+          ...(schemeOverride ? { scheme: schemeOverride } : {}),
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
+    case 'respec-character': {
+      if (host.ruleset && host.ruleset.rulesPreset === 'vanilla-1074') {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_RESPEC',
+          message: 'Character respec is disabled in strict Vanilla 1.0.7.4 mode.',
+        }
+      }
+      const useFatePoint = raw.useFatePoint === true
+      const priorRespecs = actor.respecCount ?? 0
+      const costGold = computeCharacterRespecCostGold(actor.level, priorRespecs)
+      if (useFatePoint) {
+        if (actor.fatePoints < 1) {
+          return { ok: false, code: 'INSUFFICIENT_FATE', message: 'Requires 1 Fate Point to respec without gold.' }
+        }
+        actor.fatePoints -= 1
+      } else if (actor.gold < costGold) {
+        return {
+          ok: false,
+          code: 'INSUFFICIENT_GOLD',
+          message: `Requires ${costGold} gold (or 1 Fate Point) for Gypsy / University respec at Level ${actor.level}.`,
+        }
+      } else {
+        actor.gold -= costGold
+      }
+
+      // Restore attributes/skills to actor's racial/background baseline (defaulting to 8 / 0), clear learned spells/disciplines, and refund full level CP pool
+      for (const attrKey of Object.keys(actor.attributes)) {
+        ;(actor.attributes as Record<string, number>)[attrKey] = actor.baselineAttributes?.[attrKey] ?? 8
+      }
+      for (const skKey of Object.keys(actor.skills)) {
+        const cur = actor.skills[skKey]
+        if (cur) actor.skills[skKey] = { ...cur, ranks: actor.baselineSkills?.[skKey] ?? 0 }
+      }
+      for (const dKey of Object.keys(actor.disciplines)) {
+        actor.disciplines[dKey] = 0
+      }
+      actor.knownSpells.length = 0
+      actor.aptitude = 0
+      actor.purchasedHpPoints = 0
+      actor.purchasedFatiguePoints = 0
+      actor.respecCount = priorRespecs + 1
+      actor.unspentPoints = computeTotalEarnedCharacterPointsForLevel(actor.level)
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'respec-character',
+          refundedPoints: actor.unspentPoints,
+          goldSpent: useFatePoint ? 0 : costGold,
+          fatePointSpent: useFatePoint,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
+      }
+    }
+
+    case 'martial-maneuver': {
+      const maneuver: MartialManeuverKind =
+        raw.maneuver === 'pommel-daze' || raw.maneuver === 'suppressing-shot' ? raw.maneuver : 'disarm'
+      const staminaCost = maneuver === 'pommel-daze' ? 3 : 2
+      if (actor.fatiguePoints < staminaCost) {
+        return { ok: false, code: 'INSUFFICIENT_FATIGUE', message: 'Too exhausted to perform a martial maneuver.' }
+      }
+      const bestWeaponVal = actor.inventory.reduce(
+        (acc, it) => (it.category === 'weapon' ? Math.max(acc, it.baseValue) : acc),
+        0,
+      )
+      const strBonus = Math.max(0, ((actor.attributes.strength ?? 8) - 8) * 1.4)
+      const authoritativeBaseDmg = clampInt(Math.round(8 + strBonus + Math.min(18, bestWeaponVal / 40)), 4, 48)
+      const targetLevel = clampInt(actor.level, 1, 50)
+      const combatRanks = Math.max(
+        actor.skills.melee?.ranks ?? 0,
+        actor.skills.firearms?.ranks ?? 0,
+        actor.skills.bow?.ranks ?? 0,
+      )
+      const outcome = evaluateActiveMartialManeuver({
+        maneuver,
+        combatRanks,
+        attackerDexterity: actor.attributes.dexterity ?? 8,
+        targetLevel,
+        baseWeaponDamage: authoritativeBaseDmg,
+        roll0to99: (host.nextRollCounter() * 37) % 100,
+        ruleset: host.ruleset,
+      })
+      if (!outcome.allowed) {
+        return { ok: false, code: 'RULESET_VANILLA_DISALLOWS_MANEUVER', message: outcome.summary }
+      }
+      actor.fatiguePoints = Math.max(0, actor.fatiguePoints - staminaCost)
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'martial-maneuver',
+          maneuver,
+          ...outcome,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:melee-hit', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'combat-bubble': {
+      if (host.ruleset && !host.ruleset.localizedCombatBubbles) {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_BUBBLES',
+          message: 'Localized spatial combat bubbles require Enhanced or Persistent World rules.',
+        }
+      }
+      const mmo = host.mmo
+      if (!mmo) return { ok: false, code: 'MMO_UNAVAILABLE', message: 'Combat bubble ledger unavailable.' }
+      const action =
+        raw.action === 'step-check' || raw.action === 'advance-turn' || raw.action === 'resolve'
+          ? raw.action
+          : 'open'
+      if (action === 'open') {
+        const extraIds = Array.isArray(raw.participantIds)
+          ? raw.participantIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          : []
+        const radiusTiles =
+          typeof raw.radiusTiles === 'number' && Number.isFinite(raw.radiusTiles) ? raw.radiusTiles : undefined
+        const bubble = mmo.combatBubbles.openOrMergeBubble({
+          mapId: ctx.mapId,
+          centerTile: ctx.location,
+          participantIds: [ctx.actorId, ...extraIds],
+          radiusTiles,
+        })
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'combat-bubble',
+            action: 'open',
+            bubble,
+            activeBubbles: mmo.combatBubbles.listForMap(ctx.mapId),
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      if (action === 'step-check') {
+        const joined = mmo.combatBubbles.checkActorStepJoin(ctx.actorId, ctx.mapId, ctx.location)
+        if (joined) host.markTouched()
+        return {
+          ok: true,
+          mutated: Boolean(joined),
+          result: {
+            kind: 'combat-bubble',
+            action: 'step-check',
+            inBubble: Boolean(joined),
+            bubble: joined,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      const bubbleId = typeof raw.bubbleId === 'string' ? raw.bubbleId.trim() : ''
+      const existingBubble = mmo.combatBubbles.getBubble(bubbleId)
+      if (!existingBubble) {
+        return { ok: false, code: 'NO_SUCH_BUBBLE', message: `Unknown combat bubble '${bubbleId}'` }
+      }
+      if (ctx.isMultiplayer && ctx.actorId !== '0' && !existingBubble.participantIds.includes(ctx.actorId)) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_NOT_BUBBLE_PARTICIPANT',
+          message: 'Only bubble participants or the Host/DM can advance or resolve a combat bubble.',
+        }
+      }
+      if (action === 'advance-turn') {
+        const updated = mmo.combatBubbles.advanceBubbleTurn(bubbleId)
+        if (!updated) return { ok: false, code: 'NO_SUCH_BUBBLE', message: `Unknown combat bubble '${bubbleId}'` }
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'combat-bubble',
+            action: 'advance-turn',
+            bubble: updated,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+      const resolved = mmo.combatBubbles.resolveBubble(bubbleId)
+      if (resolved) host.markTouched()
+      return {
+        ok: true,
+        mutated: resolved,
+        result: {
+          kind: 'combat-bubble',
+          action: 'resolve',
+          bubbleId,
+          resolved,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
+    case 'tactical-ping': {
+      const mmo = host.mmo
+      if (!mmo) return { ok: false, code: 'MMO_UNAVAILABLE', message: 'Ping service unavailable.' }
+      const kind: TacticalPingKind =
+        raw.kind === 'attack' || raw.kind === 'trap' || raw.kind === 'loot' || raw.kind === 'wait'
+          ? raw.kind
+          : 'move'
+      const tileX = typeof raw.tileX === 'number' && Number.isFinite(raw.tileX) ? Math.round(raw.tileX) : ctx.location[0]
+      const tileY = typeof raw.tileY === 'number' && Number.isFinite(raw.tileY) ? Math.round(raw.tileY) : ctx.location[1]
+      const defaultLabels: Record<TacticalPingKind, string> = {
+        attack: '⚔ Attack Target',
+        move: '📍 Rally / Move Here',
+        trap: '⚠ Trap Hazard!',
+        loot: '✦ Check Loot',
+        wait: '✋ Hold Position',
+      }
+      const label =
+        typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 36) : defaultLabels[kind]
+      const next = pruneAndAppendTacticalPing(mmo.getTacticalPings(), ctx.nowMs, {
+        id: `ping-${host.nextRollCounter()}`,
+        senderActorId: ctx.actorId,
+        senderName: actor.name || 'Teammate',
+        mapId: ctx.mapId,
+        tile: [tileX, tileY],
+        kind,
+        label,
+      })
+      mmo.setTacticalPings(next)
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'tactical-ping',
+          pings: next,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:toggle' }],
+      }
+    }
+
+    case 'coop-specialist-assist': {
+      const checkDomain: 'persuasion' | 'haggle' | 'repair' | 'tech' | 'magick' | 'scholar' =
+        raw.domain === 'haggle' ||
+        raw.domain === 'repair' ||
+        raw.domain === 'tech' ||
+        raw.domain === 'magick' ||
+        raw.domain === 'scholar'
+          ? raw.domain
+          : 'persuasion'
+      const requiredValue =
+        typeof raw.requiredValue === 'number' && Number.isFinite(raw.requiredValue)
+          ? clampInt(raw.requiredValue, 1, 100)
+          : 12
+      const buildCandidate = (aid: string, dist: number) => {
+        const rec = host.mmo ? host.mmo.lookupActor(aid) : actor
+        return {
+          actorId: aid,
+          displayName: rec.name || `Player ${aid}`,
+          distanceTiles: dist,
+          aptitude: rec.aptitude,
+          charisma: rec.attributes.charisma ?? 8,
+          intelligence: rec.attributes.intelligence ?? 8,
+          skills: {
+            persuasion: rec.skills.persuasion?.ranks ?? 0,
+            haggle: rec.skills.haggle?.ranks ?? 0,
+            repair: rec.skills.repair?.ranks ?? 0,
+          },
+        }
+      }
+      const peers = ctx.activePlayerIds
+        .filter(pid => pid !== ctx.actorId)
+        .map(pid => {
+          const pos = ctx.activePlayerPositions.get(pid)
+          const sameMap = !pos || pos.mapId === ctx.mapId
+          const dist =
+            sameMap && pos
+              ? Math.hypot(pos.location[0] - ctx.location[0], pos.location[1] - ctx.location[1])
+              : 999
+          return buildCandidate(pid, dist)
+        })
+      const evalRes = evaluatePartySpecialistAssist({
+        checkDomain,
+        requiredValue,
+        speakerCandidate: buildCandidate(ctx.actorId, 0),
+        nearbyPartyCandidates: peers,
+        ruleset: host.ruleset,
+      })
+      return {
+        ok: true,
+        mutated: false,
+        result: {
+          kind: 'coop-specialist-assist',
+          domain: checkDomain,
+          ...evalRes,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
+    case 'clockwork-vendor': {
+      if (host.ruleset && !host.ruleset.allowPlayerVendors) {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_VENDORS',
+          message: 'Clockwork Vending Automata require Enhanced or Persistent World rules.',
+        }
+      }
+      const action =
+        raw.action === 'stock' || raw.action === 'buy' || raw.action === 'collect' ? raw.action : 'deploy'
+      const vendorId =
+        typeof raw.vendorId === 'string' && raw.vendorId.trim() ? raw.vendorId.trim() : `vendor:${ctx.actorId}`
+
+      if (action === 'deploy') {
+        const existing = host.maps.clockworkVendors.get(vendorId)
+        if (existing && existing.ownerActorId !== ctx.actorId) {
+          return {
+            ok: false,
+            code: 'NOT_VENDOR_OWNER',
+            message: 'Cannot overwrite another proprietor’s Clockwork Vendor stall.',
+          }
+        }
+        const stallTitle =
+          typeof raw.stallTitle === 'string' && raw.stallTitle.trim()
+            ? raw.stallTitle.trim().slice(0, 44)
+            : `${actor.name || 'Inventor'}'s Clockwork Emporium`
+        const record = {
+          vendorId,
+          ownerActorId: ctx.actorId,
+          ownerName: actor.name || 'Inventor',
+          stallTitle,
+          mapId: ctx.mapId,
+          tile: [ctx.location[0], ctx.location[1]] as const,
+          earningsGold: existing?.earningsGold ?? 0,
+          listings: existing?.listings ?? [],
+        }
+        host.maps.clockworkVendors.set(vendorId, record)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'clockwork-vendor',
+            action: 'deploy',
+            vendor: record,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:clockwork', sourceTile: ctx.location }],
+        }
+      }
+
+      const vendor = host.maps.clockworkVendors.get(vendorId)
+      if (!vendor) return { ok: false, code: 'NO_SUCH_VENDOR', message: `Unknown Clockwork Vendor '${vendorId}'` }
+
+      if (action === 'stock') {
+        if (vendor.ownerActorId !== ctx.actorId) {
+          return { ok: false, code: 'NOT_VENDOR_OWNER', message: 'Only the stall proprietor can stock this vendor.' }
+        }
+        const itemName =
+          typeof raw.itemName === 'string' && raw.itemName.trim() ? raw.itemName.trim().slice(0, 48) : 'Healing Salve'
+        const quantity =
+          typeof raw.quantity === 'number' && Number.isFinite(raw.quantity) ? clampInt(raw.quantity, 1, 99) : 1
+        const unitPriceGold =
+          typeof raw.unitPriceGold === 'number' && Number.isFinite(raw.unitPriceGold)
+            ? clampInt(raw.unitPriceGold, 1, 50000)
+            : 45
+        const invIdx = actor.inventory.findIndex(
+          i => i.name.toLowerCase() === itemName.toLowerCase() && i.quantity >= quantity,
+        )
+        if (invIdx < 0) {
+          return {
+            ok: false,
+            code: 'INSUFFICIENT_ITEM',
+            message: `Actor does not hold ${quantity}x '${itemName}' in inventory to stock vendor.`,
+          }
+        }
+        const stockSource = actor.inventory[invIdx]!
+        const itemCategory = stockSource.category || 'tech'
+        if (stockSource.quantity > quantity) stockSource.quantity -= quantity
+        else actor.inventory.splice(invIdx, 1)
+        const newListing: ClockworkVendorListing = {
+          listingId: `list-${host.nextRollCounter()}`,
+          itemName,
+          quantity,
+          unitPriceGold,
+          category: itemCategory,
+        }
+        const updated = {
+          ...vendor,
+          listings: [...vendor.listings, newListing],
+        }
+        host.maps.clockworkVendors.set(vendorId, updated)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'clockwork-vendor',
+            action: 'stock',
+            vendor: updated,
+            listing: newListing,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+
+      if (action === 'buy') {
+        const listingId = typeof raw.listingId === 'string' ? raw.listingId.trim() : ''
+        const lIdx = vendor.listings.findIndex(l => l.listingId === listingId)
+        if (lIdx < 0) return { ok: false, code: 'LISTING_NOT_FOUND', message: 'Requested item is sold out.' }
+        const listing = vendor.listings[lIdx]!
+        const buyQty =
+          typeof raw.quantity === 'number' && Number.isFinite(raw.quantity)
+            ? clampInt(raw.quantity, 1, listing.quantity)
+            : 1
+        const totalCost = listing.unitPriceGold * buyQty
+        if (actor.gold < totalCost) {
+          return { ok: false, code: 'INSUFFICIENT_GOLD', message: `Requires ${totalCost} gold.` }
+        }
+        actor.gold -= totalCost
+        actor.inventory.push({
+          id: `vendor-buy-${host.nextRollCounter()}`,
+          name: listing.itemName,
+          category: 'tech',
+          quantity: buyQty,
+          condition: 100,
+          maxCondition: 100,
+          weight: 5,
+          baseValue: listing.unitPriceGold,
+          identified: true,
+        })
+        const nextListings = [...vendor.listings]
+        if (listing.quantity > buyQty) {
+          nextListings[lIdx] = { ...listing, quantity: listing.quantity - buyQty }
+        } else {
+          nextListings.splice(lIdx, 1)
+        }
+        const updated = {
+          ...vendor,
+          earningsGold: vendor.earningsGold + totalCost,
+          listings: nextListings,
+        }
+        host.maps.clockworkVendors.set(vendorId, updated)
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'clockwork-vendor',
+            action: 'buy',
+            vendor: updated,
+            purchasedItem: listing.itemName,
+            quantity: buyQty,
+            goldPaid: totalCost,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+        }
+      }
+
+      // action === 'collect'
+      if (vendor.ownerActorId !== ctx.actorId) {
+        return { ok: false, code: 'NOT_VENDOR_OWNER', message: 'Only the stall proprietor can collect vendor gold.' }
+      }
+      const collected = vendor.earningsGold
+      actor.gold += collected
+      const updated = { ...vendor, earningsGold: 0 }
+      host.maps.clockworkVendors.set(vendorId, updated)
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'clockwork-vendor',
+          action: 'collect',
+          collectedGold: collected,
+          vendor: updated,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:gold', sourceTile: ctx.location }],
+      }
+    }
+
+    case 'shift-regional-polarity': {
+      if (host.ruleset && host.ruleset.rulesPreset === 'vanilla-1074') {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_POLARITY',
+          message: 'Regional Magick/Industrial polarity shifts require Enhanced or Persistent World rules.',
+        }
+      }
+      if (ctx.isMultiplayer && ctx.actorId !== '0') {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_NOT_HOST_OR_DM',
+          message: 'Only the Host or Dungeon Master can trigger regional polarity shifts directly.',
+        }
+      }
+      const regionName =
+        typeof raw.regionName === 'string' && raw.regionName.trim()
+          ? raw.regionName.trim().slice(0, 48)
+          : (ctx.mapId || 'Tarant').slice(0, 48)
+      const regionId = regionName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'tarant'
+      if (!host.maps.regionalPolarities.has(regionId) && host.maps.regionalPolarities.size >= 64) {
+        const oldestKey = host.maps.regionalPolarities.keys().next().value
+        if (oldestKey) host.maps.regionalPolarities.delete(oldestKey)
+      }
+      const delta =
+        typeof raw.delta === 'number' && Number.isFinite(raw.delta) ? clampInt(raw.delta, -100, 100) : -15
+      const prev = host.maps.regionalPolarities.get(regionId)
+      const next = computeRegionalPolarityShift(prev, regionId, regionName, delta)
+      host.maps.regionalPolarities.set(regionId, next)
+
+      const day = host.mmo?.worldClockDay() ?? 1
+      const headlineTitle =
+        typeof raw.headlineTitle === 'string' && raw.headlineTitle.trim()
+          ? raw.headlineTitle.trim().slice(0, 96)
+          : next.dominantFaction === 'industrial-council'
+            ? `STEAM INDUSTRY SURGES IN ${regionName.toUpperCase()}!`
+            : next.dominantFaction === 'arcane-circle'
+              ? `ARCANE LEYLINES AWAKEN OVER ${regionName.toUpperCase()}!`
+              : `BALANCE OF MAGICK & STEAM SHIFTS IN ${regionName.toUpperCase()}`
+      const nextIssue = (host.maps.tarantianHeadlines[host.maps.tarantianHeadlines.length - 1]?.issue ?? 0) + 1
+      host.maps.tarantianHeadlines.push({
+        id: `issue-${nextIssue}-${regionId}`,
+        issue: nextIssue,
+        title: headlineTitle,
+        body: next.activeWorldEvent,
+        publishedDay: day,
+      })
+      if (host.maps.tarantianHeadlines.length > 64) {
+        host.maps.tarantianHeadlines.splice(0, host.maps.tarantianHeadlines.length - 64)
+      }
+
+      if (typeof raw.resetDungeonName === 'string' && raw.resetDungeonName.trim()) {
+        const dName = raw.resetDungeonName.trim().slice(0, 48)
+        const dId = dName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'dungeon'
+        if (!host.maps.dungeonResets.has(dId) && host.maps.dungeonResets.size >= 64) {
+          const oldestD = host.maps.dungeonResets.keys().next().value
+          if (oldestD) host.maps.dungeonResets.delete(oldestD)
+        }
+        const prevReset = host.maps.dungeonResets.get(dId)
+        host.maps.dungeonResets.set(dId, {
+          dungeonId: dId,
+          dungeonName: dName,
+          resetCount: (prevReset?.resetCount ?? 0) + 1,
+          nextAvailableAtMs: ctx.nowMs + 30 * 60 * 1000,
+          instancedForParty: raw.instancedForParty !== false,
+        })
+      }
+
+      const pages = buildPersistentWorldTarantianPages({
+        day,
+        headlines: host.maps.tarantianHeadlines,
+        polarities: [...host.maps.regionalPolarities.values()],
+        vendors: [...host.maps.clockworkVendors.values()],
+        bounties: [...host.maps.townBounties.values()],
+      })
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'shift-regional-polarity',
+          polarity: next,
+          newspaperPages: pages,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+      }
+    }
+
+    case 'dm-command': {
+      if (host.ruleset && !host.ruleset.allowLiveDm) {
+        return {
+          ok: false,
+          code: 'RULESET_VANILLA_DISALLOWS_DM',
+          message: 'Live Dungeon Master mode requires Enhanced or Persistent World rules.',
+        }
+      }
+      if (ctx.isMultiplayer && ctx.actorId !== '0') {
+        return { ok: false, code: 'FORBIDDEN_NOT_DM', message: 'Only an authenticated DM / Host can issue DM commands.' }
+      }
+      const mmo = host.mmo
+      if (!mmo) return { ok: false, code: 'MMO_UNAVAILABLE', message: 'DM session unavailable.' }
+      const action =
+        raw.action === 'npc-speak' || raw.action === 'set-weather' || raw.action === 'spawn-ambush'
+          ? raw.action
+          : 'toggle-shroud'
+
+      if (action === 'toggle-shroud') {
+        const active = !mmo.dmShroudActors.has(ctx.actorId)
+        if (active) mmo.dmShroudActors.add(ctx.actorId)
+        else mmo.dmShroudActors.delete(ctx.actorId)
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'dm-command',
+            action: 'toggle-shroud',
+            dmShroudActive: active,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+
+      if (action === 'npc-speak') {
+        const npcName =
+          typeof raw.npcName === 'string' && raw.npcName.trim() ? raw.npcName.trim().slice(0, 40) : 'Gilbert Bates'
+        const text =
+          typeof raw.text === 'string' && raw.text.trim()
+            ? raw.text.trim().slice(0, 220)
+            : 'Hear me, travelers—dark forces stir beneath the Stonewall mines!'
+        const broadcast: DmBroadcastSnapshot = Object.freeze({
+          id: `dm-msg-${host.nextRollCounter()}`,
+          npcName,
+          text,
+          mapId: ctx.mapId,
+          timestampMs: ctx.nowMs,
+        })
+        mmo.setDmBroadcast(broadcast)
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'dm-command',
+            action: 'npc-speak',
+            broadcast,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+          audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'ui', soundId: 'ui:fate' }],
+        }
+      }
+
+      if (action === 'set-weather') {
+        const w =
+          raw.weather === 'overcast' || raw.weather === 'rain' || raw.weather === 'storm' || raw.weather === 'fog'
+            ? raw.weather
+            : 'clear'
+        host.maps.weather = w
+        host.markTouched()
+        return {
+          ok: true,
+          mutated: true,
+          result: {
+            kind: 'dm-command',
+            action: 'set-weather',
+            weather: w,
+            snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+          },
+        }
+      }
+
+      // action === 'spawn-ambush'
+      const encounterTitle =
+        typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : 'Molochean Hand Ambush'
+      const bubble = mmo.combatBubbles.openOrMergeBubble({
+        mapId: ctx.mapId,
+        centerTile: ctx.location,
+        participantIds: [ctx.actorId, `dm-ambush-${host.nextRollCounter()}`],
+        radiusTiles: 18,
+      })
+      mmo.setDmBroadcast({
+        id: `dm-ambush-msg-${host.nextRollCounter()}`,
+        npcName: 'Dungeon Master',
+        text: `⚔ ${encounterTitle} erupts around [${ctx.location[0]}, ${ctx.location[1]}]!`,
+        mapId: ctx.mapId,
+        timestampMs: ctx.nowMs,
+      })
+      host.markTouched()
+      return {
+        ok: true,
+        mutated: true,
+        result: {
+          kind: 'dm-command',
+          action: 'spawn-ambush',
+          title: encounterTitle,
+          bubble,
+          snapshot: host.snapshotFor(ctx.actorId, ctx.mapId),
+        },
+        audioCues: [{ version: AUTHORITY_PROTOCOL_VERSION, category: 'sfx', soundId: 'sfx:guard-alert', sourceTile: ctx.location }],
       }
     }
 

@@ -1,14 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
   ArcanumHudController,
+  CLIENT_PRESENTATION_CLASSIC,
+  CLIENT_PRESENTATION_ENHANCED,
+  DEFAULT_AUTO_PAUSE_CONFIG,
+  formatClientPresentationLabel,
+  formatFollowerGambitPresetLabel,
+  formatServerRulesetLabel,
+  inferAcousticZoneFromArea,
+  parseServerRulesetLabel,
+  resolveClientPresentationProfile,
   resolveHotkeyAction,
+  toggleClientPresentationPreset,
   type ArcanumWindowId,
+  type AutoPauseConfig,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
+  type ClientPresentationProfile,
+  type FollowerGambitPresetId,
   type GameplaySnapshot,
   type BetaWorldTargetInfo,
   type CalledShotZoneKind,
   type CombatModeKind,
+  type MartialManeuverKind,
 } from '@openarcanum/agate/browser'
 import type {
   CharacterState,
@@ -42,6 +56,11 @@ import {
   syncSpottedTrapMarkersAndDungeonLos,
   syncMaintainedSpellAura,
 } from './gui-bridge/actions/combat-vfx-overlay'
+import {
+  buildAptitudeComparisonTooltip,
+  type InventoryFilterCategory,
+  type PinnedSchematicNeed,
+} from './gui-bridge/data/inventory-crafting-qol'
 import {
   formatOamodItemExamineSummary,
   resolveOamodItemCombatStats,
@@ -382,11 +401,13 @@ export class AuthoritativeGuiBridge {
     return this.portraitOverride ?? this.heroIdentity.portraitBase
   }
   optionsTab: 'game' | 'video' | 'sound' = 'game'
+  clientPresentation: ClientPresentationProfile = CLIENT_PRESENTATION_ENHANCED
   gameOptions = {
     module: 'Arcanum',
     difficulty: 'Moderate',
     violenceFilter: 'Off',
     defaultCombatMode: 'Real Time',
+    rulesPreset: 'Enhanced',
     autoAttack: 'On',
     autoSwitchWeapons: 'Off',
     alwaysRun: 'Off',
@@ -396,6 +417,10 @@ export class AuthoritativeGuiBridge {
     objectLighting: 'On',
     shadows: 'On',
     lightingPreset: 'Enhanced HD-2D',
+    steampunkAtmosphere: 'On',
+    hudLayoutMode: 'Enhanced Widescreen',
+    tacticalOverlays: 'On',
+    spatialReverb: 'On',
     showFps: 'Off',
     resolution: '1280x900',
     displayMode: 'Windowed',
@@ -439,6 +464,26 @@ export class AuthoritativeGuiBridge {
   }
 
   selectedFollowerMenuId: string | null = null
+  weaponLoadoutSetIndex: 0 | 1 = 0
+  savedWeaponLoadouts: [
+    { weapon: ItemRow | null; shield: ItemRow | null },
+    { weapon: ItemRow | null; shield: ItemRow | null },
+  ] = [
+    { weapon: null, shield: null },
+    { weapon: null, shield: null },
+  ]
+  bookSearchQuery = ''
+  pinnedQuestTitle: string | null = null
+  pinnedSchematicIds = new Set<string>()
+  inventorySearchQuery = ''
+  inventoryCategoryFilter: InventoryFilterCategory = 'all'
+  inventoryAutoSort = false
+  inventoryKeyringCollapsed = true
+  tacticalSlowMoActive = false
+  tacticalSlowMoSkipParity = false
+  autoPauseConfig: AutoPauseConfig = DEFAULT_AUTO_PAUSE_CONFIG
+  lastAutoPauseAtMs = 0
+  readonly followerGambitPresets = new Map<string, FollowerGambitPresetId>()
   recentActiveSkills: [string, string] = ['prowl', 'pickpocket']
   movementGait: 'walk' | 'run' = 'run'
   lastCriticalCallout: string | null = null
@@ -682,6 +727,8 @@ export class AuthoritativeGuiBridge {
       }
     })
     this.ensureRetailRuleTables()
+    this.restoreStoredClientPresentation()
+    this.applyGameAndVideoOptions()
     this.bindUiEvents()
     this.bindClientEvents()
     startWorldTargetOverlay(this)
@@ -1934,11 +1981,46 @@ export class AuthoritativeGuiBridge {
     priceLabel?: string,
   ): { readonly statsLine: string; readonly tooltip: string } {
     const dur = this.getItemDurability(item)
-    return formatOamodItemExamineSummary(this, item, {
-      wearerAptitude: this.controller.viewModel.aptitude,
+    const wearApt = this.controller.viewModel.aptitude
+    const base = formatOamodItemExamineSummary(this, item, {
+      wearerAptitude: wearApt,
       condition: dur,
       priceLabel,
     })
+    if (!this.getEffectiveClientPresentation().inventoryQol) return base
+
+    const candStats = resolveOamodItemCombatStats(this, item, wearApt)
+    const candAvgDmg =
+      candStats && candStats.damageLower !== null && candStats.damageUpper !== null
+        ? (candStats.damageLower + candStats.damageUpper) * 0.5
+        : undefined
+    const eqWpn = this.localEquippedSlots.get('weapon')
+    const eqWpnStats = eqWpn ? resolveOamodItemCombatStats(this, eqWpn, wearApt) : null
+    const eqAvgDmg =
+      eqWpnStats && eqWpnStats.damageLower !== null && eqWpnStats.damageUpper !== null
+        ? (eqWpnStats.damageLower + eqWpnStats.damageUpper) * 0.5
+        : undefined
+
+    const targetSlot = this.inferEquipmentSlot(item)
+    const eqArmor = targetSlot && targetSlot !== 'weapon' ? this.localEquippedSlots.get(targetSlot) : undefined
+    const eqArmorStats = eqArmor ? resolveOamodItemCombatStats(this, eqArmor, wearApt) : null
+
+    const cmp = buildAptitudeComparisonTooltip({
+      itemLabel: item.label,
+      itemType: item.type,
+      wearerAptitude: wearApt,
+      candidateAvgDamage: candAvgDmg,
+      equippedWeaponLabel: eqWpn?.label,
+      equippedAvgDamage: eqAvgDmg,
+      candidateAc: candStats?.acAdj ?? undefined,
+      equippedArmorLabel: eqArmor?.label,
+      equippedAc: eqArmorStats?.acAdj ?? undefined,
+    })
+    if (!cmp) return base
+    return {
+      statsLine: base.statsLine ? `${base.statsLine} · ${cmp}` : cmp,
+      tooltip: `${base.tooltip} [${cmp}]`,
+    }
   }
 
   /**
@@ -2055,6 +2137,7 @@ export class AuthoritativeGuiBridge {
       document.body.classList.remove('oa-hud-collapsed')
       document.querySelector('[data-oa-follower-stack]')?.remove()
       document.querySelector('[data-oa-window-chrome]')?.remove()
+      document.getElementById('oa-widescreen-tactical-dock')?.remove()
     }
     disposeCombatVfxLayer()
     disposeWorldTargetOverlay()
@@ -2074,6 +2157,9 @@ export class AuthoritativeGuiBridge {
 
   applyBetaSnapshot(snapshot: GameplaySnapshot | null): void {
     if (this.disposed || !snapshot) return
+    if (snapshot.hostRules?.rulesPreset) {
+      this.gameOptions.rulesPreset = formatServerRulesetLabel(snapshot.hostRules.rulesPreset)
+    }
     this.controller.applySnapshot(snapshot)
     if (snapshot.activeDialogue) {
       this.switchBottomDrum('dialogPanel')
@@ -2132,6 +2218,9 @@ export class AuthoritativeGuiBridge {
       combatSeed: this.currentOverlandAreaId + this.retailKills,
       weather: this.currentWeather,
     })
+    const isUnderground = /cave|mine|sewer|crypt|dungeon|bmc|clan|pit|tomb/i.test(`${mapId} ${areaName}`)
+    this.controller.audio.setSpatialReverbEnabled(this.getEffectiveClientPresentation().spatialReverb)
+    this.controller.audio.setAcousticZone(inferAcousticZoneFromArea(`${mapId} ${areaName}`, isUnderground))
     const sig = `${scheme.musicCue}|${scheme.ambientCue}`
     if (sig === this.lastSyncedSoundSchemeKey) return
     this.lastSyncedSoundSchemeKey = sig
@@ -3173,7 +3262,33 @@ export class AuthoritativeGuiBridge {
         set inspectedCompanionName(v: string | null) {
           self.inspectedCompanionName = v
         },
+        get inventorySearchQuery() {
+          return self.inventorySearchQuery
+        },
+        set inventorySearchQuery(v: string) {
+          self.inventorySearchQuery = v
+        },
+        get inventoryCategoryFilter() {
+          return self.inventoryCategoryFilter
+        },
+        set inventoryCategoryFilter(v: InventoryFilterCategory) {
+          self.inventoryCategoryFilter = v
+        },
+        get inventoryAutoSort() {
+          return self.inventoryAutoSort
+        },
+        set inventoryAutoSort(v: boolean) {
+          self.inventoryAutoSort = v
+        },
+        get inventoryKeyringCollapsed() {
+          return self.inventoryKeyringCollapsed
+        },
+        set inventoryKeyringCollapsed(v: boolean) {
+          self.inventoryKeyringCollapsed = v
+        },
       },
+      enhancedQolEnabled: this.getEffectiveClientPresentation().inventoryQol,
+      pinnedSchematicNeeds: this.resolvePinnedSchematicNeeds(),
       barterRetailMerchant: (action, itemQuery) => this.barterRetailMerchant(action, itemQuery),
       bindEntryToQuickslot: (kind, id, label) => this.bindEntryToQuickslot(kind, id, label),
       bindPartyMemberSwitcher: host => this.bindPartyMemberSwitcher(host),
@@ -3292,6 +3407,13 @@ export class AuthoritativeGuiBridge {
       resolveNpcPortraitUrl: (name, fallback) => this.resolveNpcPortraitUrl(name, fallback),
       resolveSpellIconUrl: (college, tier) => this.resolveSpellIconUrl(college, tier),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
+      enhancedRulesEnabled:
+        this.controller.viewModel.snapshot?.hostRules?.ruleset?.rulesPreset !== 'vanilla-1074' &&
+        this.getEffectiveClientPresentation().inventoryQol,
+      getCompanionGambitLabel: name =>
+        formatFollowerGambitPresetLabel(this.followerGambitPresets.get(name) ?? 'healer-conservative'),
+      cycleCompanionGambitPreset: name => this.cycleCompanionGambitPreset(name),
+      requestHeroRespec: () => this.requestHeroRespec(),
     })
   }
 
@@ -3333,6 +3455,18 @@ export class AuthoritativeGuiBridge {
         set questFilter(v: 'all' | 'active' | 'completed' | 'botched') {
           self.questFilter = v
         },
+        get bookSearchQuery() {
+          return self.bookSearchQuery
+        },
+        set bookSearchQuery(v: string) {
+          self.bookSearchQuery = v
+        },
+        get pinnedQuestTitle() {
+          return self.pinnedQuestTitle
+        },
+        set pinnedQuestTitle(v: string | null) {
+          self.pinnedQuestTitle = v
+        },
       },
       deleteMapNote: id => this.deleteMapNote(id),
       dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
@@ -3343,6 +3477,7 @@ export class AuthoritativeGuiBridge {
       scheduleSync: delayMs => this.scheduleSync(delayMs),
       setMapViewMode: mode => this.setMapViewMode(mode),
       useMedicalHealSkill: opts => this.useMedicalHealSkill(opts),
+      enhancedQolEnabled: this.getEffectiveClientPresentation().inventoryQol,
     })
   }
 
@@ -3369,6 +3504,20 @@ export class AuthoritativeGuiBridge {
       resolveItemIconHtml: item => this.resolveItemIconHtml(item),
       craftRetailOrBetaSchematic: id => this.craftRetailOrBetaSchematic(id),
       bindEntryToQuickslot: (kind, id, label) => this.bindEntryToQuickslot(kind, id, label),
+      getPartyCraftInventoryItems: () =>
+        this.controller.viewModel.snapshot?.hostRules?.ruleset?.craftFromParty !== false
+          ? [...this.recruitedNpcNames].flatMap(n => {
+              const canon = this.resolveCanonicalCompanionName(n) ?? n
+              return this.ensureCompanionGearInitialized(canon).pack
+            })
+          : [],
+      isSchematicPinned: label => this.pinnedSchematicIds.has(label),
+      togglePinnedSchematic: label => {
+        if (this.pinnedSchematicIds.has(label)) this.pinnedSchematicIds.delete(label)
+        else this.pinnedSchematicIds.add(label)
+        this.scheduleSync(0)
+      },
+      enhancedQolEnabled: this.getEffectiveClientPresentation().inventoryQol,
     })
   }
 
@@ -3514,18 +3663,108 @@ export class AuthoritativeGuiBridge {
       dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
       setPlayerRunMode: running => this.setPlayerRunMode(running),
       applyGameAndVideoOptions: () => this.applyGameAndVideoOptions(),
+      syncServerRulesetPreset: label => this.syncServerRulesetPreset(label),
+      loreTooltipsEnabled: () => this.getEffectiveClientPresentation().dialogueSkillTags,
       queueFatePower: power => this.queueFatePower(power),
       restParty: kind => this.restParty(kind),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
     }
   }
 
+  getEffectiveClientPresentation(): ClientPresentationProfile {
+    if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-oa-parity-800x600') === 'true') {
+      return CLIENT_PRESENTATION_CLASSIC
+    }
+    return this.clientPresentation
+  }
+
+  restoreStoredClientPresentation(): void {
+    try {
+      if (typeof localStorage === 'undefined') return
+      const raw = localStorage.getItem('oa:clientPresentationProfile')
+      if (!raw) return
+      const parsed = JSON.parse(raw) as Partial<ClientPresentationProfile>
+      if (!parsed || typeof parsed !== 'object') return
+      const restored = resolveClientPresentationProfile(parsed, CLIENT_PRESENTATION_ENHANCED)
+      this.clientPresentation = restored
+      this.gameOptions.lightingPreset = restored.preset === 'classic-1074' ? 'Classic 1:1' : 'Enhanced HD-2D'
+      this.gameOptions.steampunkAtmosphere = restored.steampunkParticles ? 'On' : 'Off'
+      this.gameOptions.hudLayoutMode =
+        restored.hudLayout === 'enhanced-widescreen' ? 'Enhanced Widescreen' : 'Classic 800x600'
+      this.gameOptions.tacticalOverlays = restored.tacticalOverlays ? 'On' : 'Off'
+      this.gameOptions.spatialReverb = restored.spatialReverb ? 'On' : 'Off'
+    } catch {
+      /* ignore corrupt or blocked storage */
+    }
+  }
+
+  togglePresentationPresetLive(): void {
+    const next = toggleClientPresentationPreset(this.clientPresentation)
+    this.clientPresentation = next
+    const isClassic = next.preset === 'classic-1074'
+    this.gameOptions.lightingPreset = isClassic ? 'Classic 1:1' : 'Enhanced HD-2D'
+    this.gameOptions.steampunkAtmosphere = next.steampunkParticles ? 'On' : 'Off'
+    this.gameOptions.hudLayoutMode = next.hudLayout === 'enhanced-widescreen' ? 'Enhanced Widescreen' : 'Classic 800x600'
+    this.gameOptions.tacticalOverlays = next.tacticalOverlays ? 'On' : 'Off'
+    this.gameOptions.spatialReverb = next.spatialReverb ? 'On' : 'Off'
+    this.applyGameAndVideoOptions()
+    this.showPresentationToast(`Presentation: ${formatClientPresentationLabel(next.preset)} (F9 / F11)`)
+    this.scheduleSync(0)
+  }
+
+  showPresentationToast(label: string): void {
+    if (typeof document === 'undefined') return
+    let toast = document.querySelector<HTMLElement>('[data-oa-presentation-toast="true"]')
+    if (!toast) {
+      toast = document.createElement('div')
+      toast.setAttribute('data-oa-presentation-toast', 'true')
+      toast.style.cssText =
+        'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9600;padding:4px 14px;background:rgba(16,12,8,0.92);border:1px solid #b58d46;box-shadow:0 2px 10px rgba(0,0,0,0.65);color:#f4df9e;font:600 12px Georgia,serif;letter-spacing:0.04em;pointer-events:none;border-radius:3px;transition:opacity 220ms ease;'
+      ;(document.getElementById('gui') ?? document.body).appendChild(toast)
+    }
+    toast.textContent = label
+    toast.style.opacity = '1'
+    const prevTimer = Number(toast.getAttribute('data-timer-id') ?? '0')
+    if (prevTimer) window.clearTimeout(prevTimer)
+    const tid = window.setTimeout(() => {
+      if (toast) toast.style.opacity = '0'
+    }, 1800)
+    toast.setAttribute('data-timer-id', String(tid))
+  }
+
   applyGameAndVideoOptions(): void {
     const g = this.gameOptions
+    const presetIsClassic = g.lightingPreset === 'Classic 1:1'
+    const anySubToggleEnabled =
+      g.steampunkAtmosphere === 'On' ||
+      g.tacticalOverlays === 'On' ||
+      g.spatialReverb === 'On' ||
+      g.hudLayoutMode === 'Enhanced Widescreen'
+    const allowCustomSubToggles = !presetIsClassic || (this.clientPresentation.preset === 'custom' && anySubToggleEnabled)
+    this.clientPresentation = resolveClientPresentationProfile(
+      {
+        lightingAndShadows: !presetIsClassic && g.objectLighting === 'On',
+        steampunkParticles: allowCustomSubToggles && g.steampunkAtmosphere === 'On',
+        waterReflections: allowCustomSubToggles && g.steampunkAtmosphere === 'On',
+        upscalingMode: presetIsClassic ? 'nearest' : 'pixel-aa',
+        cameraZoomEnabled: !presetIsClassic,
+        tiltShiftDof: allowCustomSubToggles && g.steampunkAtmosphere === 'On',
+        hudLayout:
+          allowCustomSubToggles && g.hudLayoutMode === 'Enhanced Widescreen' ? 'enhanced-widescreen' : 'classic-800x600',
+        tacticalOverlays: allowCustomSubToggles && g.tacticalOverlays === 'On',
+        floatingCombatText: allowCustomSubToggles && g.tacticalOverlays === 'On',
+        spatialReverb: allowCustomSubToggles && g.spatialReverb === 'On',
+        dialogueSkillTags: allowCustomSubToggles && g.tacticalOverlays === 'On',
+        inventoryQol: allowCustomSubToggles && g.hudLayoutMode === 'Enhanced Widescreen',
+      },
+      presetIsClassic ? CLIENT_PRESENTATION_CLASSIC : CLIENT_PRESENTATION_ENHANCED,
+    )
+    const effective = this.getEffectiveClientPresentation()
     const sceneAny = (
       this.client as unknown as {
         scene?: {
           setLightingPreset?: (preset: 'classic' | 'enhanced') => void
+          setClientPresentationProfile?: (profile: Partial<ClientPresentationProfile>) => void
           dynamicShadowLayer?: { container?: { visible?: boolean } }
           lightLayer?: { enabled?: boolean }
           scrollSpeed?: number
@@ -3533,9 +3772,10 @@ export class AuthoritativeGuiBridge {
       }
     ).scene
     if (sceneAny) {
-      sceneAny.setLightingPreset?.(g.lightingPreset === 'Classic 1:1' ? 'classic' : 'enhanced')
+      sceneAny.setClientPresentationProfile?.(effective)
+      sceneAny.setLightingPreset?.(effective.lightingAndShadows ? 'enhanced' : 'classic')
       if (sceneAny.dynamicShadowLayer?.container) {
-        sceneAny.dynamicShadowLayer.container.visible = g.shadows === 'On'
+        sceneAny.dynamicShadowLayer.container.visible = effective.lightingAndShadows && g.shadows === 'On'
       }
       if (sceneAny.lightLayer && typeof sceneAny.lightLayer.enabled === 'boolean') {
         sceneAny.lightLayer.enabled = g.objectLighting === 'On'
@@ -3545,10 +3785,14 @@ export class AuthoritativeGuiBridge {
       }
     }
     if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-oa-presentation', effective.preset)
+      document.documentElement.setAttribute('data-oa-hud-layout', effective.hudLayout)
+      this.controller.audio.setSpatialReverbEnabled(effective.spatialReverb)
       const canvasHost = document.getElementById('render2d')
       if (canvasHost) {
         const brightFactor = Number((0.6 + (Math.max(0, Math.min(100, g.brightness)) / 100) * 0.8).toFixed(2))
         canvasHost.style.filter = brightFactor === 1 ? '' : `brightness(${brightFactor})`
+        canvasHost.style.imageRendering = effective.upscalingMode === 'nearest' ? 'pixelated' : 'auto'
       }
       let fpsEl = document.querySelector<HTMLElement>('[data-oa-fps-badge="true"]')
       if (g.showFps === 'On') {
@@ -3564,6 +3808,229 @@ export class AuthoritativeGuiBridge {
         fpsEl?.remove()
       }
     }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('oa:clientPresentationProfile', JSON.stringify(this.clientPresentation))
+      }
+    } catch {
+      /* ignore storage sandbox restrictions */
+    }
+  }
+
+  syncServerRulesetPreset(label: string): void {
+    const rulesPreset = parseServerRulesetLabel(label)
+    this.gameOptions.rulesPreset = formatServerRulesetLabel(rulesPreset)
+    void this.dispatchGameplay('mp-set-host-rules', { rulesPreset })
+  }
+
+  async swapWeaponLoadoutSet(): Promise<void> {
+    const curIdx = this.weaponLoadoutSetIndex
+    const nextIdx: 0 | 1 = curIdx === 0 ? 1 : 0
+    this.savedWeaponLoadouts[curIdx] = {
+      weapon: this.localEquippedSlots.get('weapon') ?? null,
+      shield: this.localEquippedSlots.get('shield') ?? null,
+    }
+    this.weaponLoadoutSetIndex = nextIdx
+    const nextSet = this.savedWeaponLoadouts[nextIdx]
+    const invBefore = this.getUnifiedInventoryItems()
+
+    // Verify cached Set II weapon/shield still exists in player's inventory (cannot resurrect dropped/sold items)
+    const verifiedNextWeapon = nextSet.weapon ? (invBefore.find(i => i.id === nextSet.weapon?.id) ?? null) : null
+    const verifiedNextShield = nextSet.shield ? (invBefore.find(i => i.id === nextSet.shield?.id) ?? null) : null
+    this.savedWeaponLoadouts[nextIdx] = {
+      weapon: verifiedNextWeapon,
+      shield: verifiedNextShield,
+    }
+
+    const prevWeapon = this.savedWeaponLoadouts[curIdx].weapon
+    const prevShield = this.savedWeaponLoadouts[curIdx].shield
+    if (prevWeapon && prevWeapon.id !== verifiedNextWeapon?.id) {
+      this.localEquippedSlots.delete('weapon')
+      if (!invBefore.some(i => i.id === prevWeapon.id)) this.lootedRetailItems.push(prevWeapon)
+    }
+    if (prevShield && prevShield.id !== verifiedNextShield?.id) {
+      this.localEquippedSlots.delete('shield')
+      if (!invBefore.some(i => i.id === prevShield.id)) this.lootedRetailItems.push(prevShield)
+    }
+
+    if (verifiedNextWeapon) {
+      this.localEquippedSlots.set('weapon', verifiedNextWeapon)
+      const wIdx = this.lootedRetailItems.findIndex(i => i.id === verifiedNextWeapon.id)
+      if (wIdx >= 0) this.lootedRetailItems.splice(wIdx, 1)
+    }
+    if (verifiedNextShield) {
+      this.localEquippedSlots.set('shield', verifiedNextShield)
+      const sIdx = this.lootedRetailItems.findIndex(i => i.id === verifiedNextShield.id)
+      if (sIdx >= 0) this.lootedRetailItems.splice(sIdx, 1)
+    }
+    this.syncPlayerEquipmentAppearance()
+    this.pushLog(`Switched to Weapon ${nextIdx === 0 ? 'Set I' : 'Set II'}: ${verifiedNextWeapon?.label ?? 'Unarmed'}.`)
+    this.scheduleSync(0)
+  }
+
+  openConsolidatedAreaLoot(): void {
+    const [hx, hy] = getHeroTile(this)
+    const entities = (
+      this.client as unknown as {
+        map?: unknown
+        world?: { entityManager?: { entities?: Map<string, Record<string, unknown>> } }
+      }
+    )?.world?.entityManager?.entities
+    const consolidated: ItemRow[] = []
+    let goldFound = 0
+
+    if (entities) {
+      const activeMap = (this.client as unknown as { map?: unknown }).map
+      for (const rec of entities.values()) {
+        if (activeMap && rec.map && rec.map !== activeMap) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number } }
+          | undefined
+        if (!base?.location) continue
+        const dist = Math.hypot((base.location.x ?? 0) - hx, (base.location.y ?? 0) - hy)
+        if (dist > 3.8) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        if (!sp) continue
+        const stats = this.retailCombatStats.get(sp)
+        const critter = rec.critter as { deathTime?: number } | undefined
+        const isDeadNpc =
+          base.type === 'Npc' &&
+          ((critter?.deathTime ?? 0) > 0 || (base.health?.damage ?? 0) >= 1000 || (stats !== undefined && stats.hp <= 0))
+        if (!isDeadNpc) continue
+        const items = this.buildRetailEntityLoot(rec, sp)
+        for (const it of items) {
+          if (it.type === 'Gold' || /gold coin/i.test(it.label)) {
+            goldFound += it.quantity ?? 1
+          } else {
+            consolidated.push({ ...it, id: `${sp}::${it.id}` })
+          }
+        }
+        // Remove gold from corpse cache after sweeping
+        this.retailLootInventories.set(
+          sp,
+          items.filter(it => it.type !== 'Gold' && !/gold coin/i.test(it.label)),
+        )
+      }
+    }
+
+    for (const [dropKey, drop] of this.droppedWorldItems.entries()) {
+      const dist = Math.hypot(drop.tile[0] - hx, drop.tile[1] - hy)
+      if (dist <= 3.8) {
+        consolidated.push({ ...drop.item, id: `ground::${dropKey}` })
+      }
+    }
+
+    if (goldFound > 0) {
+      void this.dispatchGameplay('adjust-gold', { delta: goldFound })
+      this.pushLog(`Area Loot collected ${goldFound} gold from nearby corpses.`)
+    }
+
+    this.retailLootInventories.set('__area_loot_3t__', consolidated)
+    this.activeRetailLootSourceId = '__area_loot_3t__'
+    this.latestContainer = {
+      status: 'ready',
+      kind: 'corpse',
+      targetId: '__area_loot_3t__',
+      message: 'Area Loot (3-tile radius)',
+      open: true,
+      inspected: true,
+      canTake: true,
+      canPut: false,
+      items: consolidated,
+    }
+    this.openWindow('loot')
+  }
+
+  resolvePinnedSchematicNeeds(): readonly PinnedSchematicNeed[] {
+    if (this.pinnedSchematicIds.size === 0) return []
+    const out: PinnedSchematicNeed[] = []
+    for (const pinnedName of this.pinnedSchematicIds) {
+      const sc = ArcanumHudController.catalogs.schematics.find(
+        s => s.name === pinnedName || s.id === pinnedName,
+      )
+      if (!sc) continue
+      const [ingA, ingB] = this.resolveSchematicIngredients(sc)
+      out.push({
+        schematicId: sc.id,
+        schematicName: sc.name,
+        ingredientA: ingA,
+        ingredientB: ingB,
+      })
+    }
+    return out
+  }
+
+  toggleTacticalSlowMo(): void {
+    if (this.controller.viewModel.snapshot?.hostRules?.ruleset?.tacticalSlowMoAndAutoPause === false) return
+    this.tacticalSlowMoActive = !this.tacticalSlowMoActive
+    this.showPresentationToast(
+      this.tacticalSlowMoActive ? 'RTWP Tactical Slow-Mo: 0.5× ACTIVE' : 'RTWP Tactical Slow-Mo: 1.0× Normal',
+    )
+    this.scheduleSync(0)
+  }
+
+  triggerTacticalAutoPause(reason: string): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (now - this.lastAutoPauseAtMs < 8000) return
+    this.lastAutoPauseAtMs = now
+    this.pushLog(`[Auto-Pause] ${reason}`)
+    this.showPresentationToast(`⏸ Auto-Pause: ${reason}`)
+    ;(this.client as unknown as { setPaused?: (paused: boolean) => void }).setPaused?.(true)
+    this.scheduleSync(0)
+  }
+
+  cycleCompanionGambitPreset(companionName: string): void {
+    const order: readonly FollowerGambitPresetId[] = [
+      'healer-conservative',
+      'focus-hero-target',
+      'ranged-hold',
+      'aggressive-melee',
+    ]
+    const cur = this.followerGambitPresets.get(companionName) ?? 'healer-conservative'
+    const next = order[(order.indexOf(cur) + 1) % order.length]!
+    this.followerGambitPresets.set(companionName, next)
+    void this.dispatchGameplay('configure-follower-gambits', { companionName, preset: next })
+    this.pushLog(`${companionName} AI Gambit set to: ${formatFollowerGambitPresetLabel(next)}.`)
+    this.scheduleSync(0)
+  }
+
+  async requestHeroRespec(): Promise<void> {
+    const snap = this.controller.viewModel.snapshot
+    const useFatePoint = (snap?.actor.fatePoints ?? 0) > 0 && (snap?.actor.gold ?? 0) < (snap?.actor.level ?? 1) * 120
+    const res = await this.dispatchGameplay('respec-character', { useFatePoint })
+    if (res) {
+      this.allocatedAttributeBonuses.clear()
+      this.learnedSpellIds.clear()
+      this.pushLog('Character build reset! Refunded Character Points ready to reallocate.')
+      this.scheduleSync(0)
+    }
+  }
+
+  async executeMartialManeuverOnSelected(maneuver: MartialManeuverKind): Promise<void> {
+    const target = this.controller.viewModel.selectedTarget
+    if (!target) {
+      this.pushLog('Select a hostile target first before using a Martial Maneuver.')
+      return
+    }
+    const res = (await this.dispatchGameplay('martial-maneuver', {
+      maneuver,
+      targetId: target.id,
+    })) as { hit?: boolean; damageDealt?: number; summary?: string } | null
+    if (!res) return
+    const [hx, hy] = getHeroTile(this)
+    if (res.hit) {
+      const st = this.retailCombatStats.get(target.id)
+      if (st) st.hp = Math.max(1, st.hp - (res.damageDealt ?? 0))
+    }
+    spawnFloatingCombatText(
+      this,
+      hx,
+      hy,
+      res.hit ? `${maneuver.toUpperCase()} -${res.damageDealt ?? 0}` : `${maneuver.toUpperCase()} MISS`,
+      res.hit ? 'crit' : 'miss',
+    )
+    if (res.summary) this.pushLog(res.summary)
+    this.scheduleSync(0)
   }
 
   async setPlayerRunMode(running: boolean): Promise<void> {
@@ -3691,6 +4158,7 @@ export class AuthoritativeGuiBridge {
       loadCampaignSlot: slot => this.loadCampaignSlot(slot),
       deleteCampaignSlot: slot => this.deleteCampaignSlot(slot),
       startCoopDialogueVote: () => this.startCoopDialogueVote(),
+      openWrittenDocument: doc => this.openWrittenDocument(doc),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
     })
   }

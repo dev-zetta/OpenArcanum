@@ -3,6 +3,7 @@ import type { ArcanumHudController, CombatModeKind } from '@openarcanum/agate/br
 import type { GameClient } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
+import { annotateHtmlWithLoreCodex } from '../data/lore-codex-and-tags'
 import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
 import { getOracleSleepMenuOptions, isOraclePassTimeUrbanZone } from '../actions/oracle-travel-sleep-rules'
 import type { ExtendedWindowId, GuiBridgeCallbacks, WrittenDocumentView } from '../types'
@@ -24,6 +25,7 @@ export interface SystemModalsRendererHost {
     difficulty: string
     violenceFilter: string
     defaultCombatMode: string
+    rulesPreset: string
     autoAttack: string
     autoSwitchWeapons: string
     alwaysRun: string
@@ -33,6 +35,10 @@ export interface SystemModalsRendererHost {
     objectLighting: string
     shadows: string
     lightingPreset: string
+    steampunkAtmosphere: string
+    hudLayoutMode: string
+    tacticalOverlays: string
+    spatialReverb: string
     showFps: string
     resolution: string
     displayMode: string
@@ -45,6 +51,8 @@ export interface SystemModalsRendererHost {
   readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly setPlayerRunMode: (running: boolean) => Promise<void>
   readonly applyGameAndVideoOptions: () => void
+  readonly syncServerRulesetPreset?: (label: string) => void
+  readonly loreTooltipsEnabled?: () => boolean
   readonly queueFatePower: (power: string) => Promise<unknown>
   readonly restParty: (kind: '1-hour' | '2-hours' | '4-hours' | '8-hours' | 'until-morning' | 'until-evening' | 'until-healed') => Promise<unknown>
   readonly scheduleSync: (delayMs?: number) => void
@@ -198,6 +206,7 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       cyclicRow('difficulty', 'Difficulty', g.difficulty, 260, 198) +
       cyclicRow('violenceFilter', 'Violence Filter', g.violenceFilter, 260, 274) +
       cyclicRow('defaultCombatMode', 'Default Combat Mode', g.defaultCombatMode, 260, 350) +
+      cyclicRow('rulesPreset', 'Ruleset Preset', g.rulesPreset, 260, 426) +
       cyclicRow('autoAttack', 'Auto Attack', g.autoAttack, 530, 122) +
       cyclicRow('autoSwitchWeapons', 'Auto Switch Weapons', g.autoSwitchWeapons, 530, 198) +
       cyclicRow('alwaysRun', 'Always Run', g.alwaysRun, 530, 274) +
@@ -222,16 +231,20 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       cyclicRow('objectLighting', 'Object Lighting', g.objectLighting, 260, 198) +
       cyclicRow('shadows', 'Shadows', g.shadows, 260, 274) +
       cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350) +
+      cyclicRow('steampunkAtmosphere', 'Particles & Water', g.steampunkAtmosphere, 260, 426) +
       cyclicRow('resolution', 'Resolution', g.resolution, 530, 122) +
       cyclicRow('displayMode', 'Display Mode', g.displayMode, 530, 198) +
-      cyclicRow('lightingPreset', 'Lighting Preset', g.lightingPreset, 530, 274)
+      cyclicRow('lightingPreset', 'Visual Preset (F9)', g.lightingPreset, 530, 274) +
+      cyclicRow('hudLayoutMode', 'HUD & QoL Mode', g.hudLayoutMode, 530, 350) +
+      cyclicRow('tacticalOverlays', 'Tactical Overlays', g.tacticalOverlays, 530, 426)
   } else {
     bodyHtml =
       cyclicRow('masterVol', 'Master Volume', `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
       cyclicRow('musicVol', 'Music Volume', `${Math.round(mixer.categories.music * 100)}%`, 260, 198) +
       cyclicRow('sfxVol', 'SFX Volume', `${Math.round(mixer.categories.sfx * 100)}%`, 260, 274) +
       cyclicRow('voiceVol', 'Voice Volume', `${Math.round(mixer.categories.voice * 100)}%`, 260, 350) +
-      cyclicRow('muted', 'Audio Mute', mixer.muted ? 'Muted' : 'Active', 530, 122)
+      cyclicRow('muted', 'Audio Mute', mixer.muted ? 'Muted' : 'Active', 530, 122) +
+      cyclicRow('spatialReverb', 'Spatial Reverb', g.spatialReverb, 530, 198)
   }
 
   const navBtn = (tab: string, label: string, active: boolean) =>
@@ -284,6 +297,9 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
           'Fast Turn-Based': 'fast-turn-based',
         }
         void ctx.dispatchGameplay('set-combat-mode', { mode: modeMap[g.defaultCombatMode] ?? 'realtime' })
+      } else if (id === 'rulesPreset') {
+        g.rulesPreset = cycleList(g.rulesPreset, ['Enhanced', 'Vanilla 1.0.7.4', 'Persistent World'], dir)
+        ctx.syncServerRulesetPreset?.(g.rulesPreset)
       } else if (id === 'autoAttack') g.autoAttack = g.autoAttack === 'On' ? 'Off' : 'On'
       else if (id === 'autoSwitchWeapons') g.autoSwitchWeapons = g.autoSwitchWeapons === 'On' ? 'Off' : 'On'
       else if (id === 'alwaysRun') {
@@ -295,9 +311,22 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       else if (id === 'brightness') g.brightness = Math.min(100, Math.max(0, g.brightness + dir * 10))
       else if (id === 'objectLighting') g.objectLighting = g.objectLighting === 'On' ? 'Off' : 'On'
       else if (id === 'shadows') g.shadows = g.shadows === 'On' ? 'Off' : 'On'
-      else if (id === 'lightingPreset')
+      else if (id === 'lightingPreset') {
         g.lightingPreset = cycleList(g.lightingPreset, ['Enhanced HD-2D', 'Classic 1:1'], dir)
-      else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
+        const en = g.lightingPreset === 'Enhanced HD-2D' ? 'On' : 'Off'
+        g.steampunkAtmosphere = en
+        g.tacticalOverlays = en
+        g.spatialReverb = en
+        g.hudLayoutMode = en === 'On' ? 'Enhanced Widescreen' : 'Classic 800x600'
+      } else if (id === 'steampunkAtmosphere') {
+        g.steampunkAtmosphere = g.steampunkAtmosphere === 'On' ? 'Off' : 'On'
+      } else if (id === 'hudLayoutMode') {
+        g.hudLayoutMode = cycleList(g.hudLayoutMode, ['Enhanced Widescreen', 'Classic 800x600'], dir)
+      } else if (id === 'tacticalOverlays') {
+        g.tacticalOverlays = g.tacticalOverlays === 'On' ? 'Off' : 'On'
+      } else if (id === 'spatialReverb') {
+        g.spatialReverb = g.spatialReverb === 'On' ? 'Off' : 'On'
+      } else if (id === 'showFps') g.showFps = g.showFps === 'On' ? 'Off' : 'On'
       else if (id === 'resolution' || id === 'displayMode') {
         const resList = g.availableResolutions.length > 0 ? g.availableResolutions : ['800x600', '1280x900', '1920x1080']
         if (id === 'resolution') {
@@ -392,12 +421,14 @@ export function renderWrittenReader(ctx: SystemModalsRendererHost): void {
     : isBook
       ? ' style="padding:4px 36px 0 26px;column-count:2;column-gap:52px"'
       : ''
+  const loreOn = ctx.loreTooltipsEnabled ? ctx.loreTooltipsEnabled() : true
+  const renderedWrittenBody = annotateHtmlWithLoreCodex(escapeHtml(pageText), loreOn).replaceAll('\n', '<br />')
   host.innerHTML = `
     <div class="oa-written-sheet">
       <div class="oa-written-header"${headerStyle}>
         <h4${h4Style}>${escapeHtml(ctx.state.activeWrittenDoc.title)}</h4>
       </div>
-      <div class="oa-written-body"${bodyStyle}>${escapeHtml(pageText).replaceAll('\n', '<br />')}</div>
+      <div class="oa-written-body"${bodyStyle}>${renderedWrittenBody}</div>
       <div class="oa-book-page-num">-${ctx.state.writtenPageIndex + 1} / ${ctx.state.activeWrittenDoc.pages.length}-${ctx.state.writtenBookmarked ? ' ★' : ''}</div>
     </div>`
 

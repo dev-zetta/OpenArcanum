@@ -54,7 +54,10 @@ export interface LogbookRendererHost {
   readonly state: {
     bookPageIndex: number
     questFilter: 'all' | 'active' | 'completed' | 'botched'
+    bookSearchQuery?: string
+    pinnedQuestTitle?: string | null
   }
+  readonly enhancedQolEnabled?: boolean
   readonly deleteMapNote: (noteId: string) => void
   readonly dispatchGameplay: (type: string, payload?: Record<string, unknown>) => Promise<unknown>
   readonly getEffectiveSkillState: (skillId: string) => { readonly ranks: number; readonly training: 'none' | 'apprentice' | 'expert' | 'master' }
@@ -145,12 +148,23 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
         }
       }
 
-      const allQuests = [...mergedMap.values()]
+      const searchQ = (ctx.state.bookSearchQuery ?? '').trim().toLowerCase()
+      const matchesQuestSearch = (q: { title: string; text: string }) =>
+        !searchQ || q.title.toLowerCase().includes(searchQ) || q.text.toLowerCase().includes(searchQ)
+
+      const allQuests = [...mergedMap.values()].filter(matchesQuestSearch)
       const activeQuests = allQuests.filter(q => q.status !== 'completed' && q.status !== 'botched')
       const doneQuests = allQuests.filter(q => q.status === 'completed')
       const botchedQuests = allQuests.filter(q => q.status === 'botched')
 
-      const filterBarHtml = `<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
+      const searchInputHtml =
+        ctx.enhancedQolEnabled !== false
+          ? `<div class="oa-enhanced-qol-bar" style="display:flex;gap:4px;margin-bottom:5px">
+              <input type="search" data-book-search="1" value="${escapeHtml(ctx.state.bookSearchQuery ?? '')}" placeholder="Search quests..." style="flex:1;padding:1px 5px;font-size:10px;background:rgba(255,248,226,0.65);border:1px solid #7d6238;color:#2b1d0e" />
+            </div>`
+          : ''
+
+      const filterBarHtml = `${searchInputHtml}<div style="display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap">
         <button type="button" class="oa-book-pill${ctx.state.questFilter === 'all' ? ' is-active' : ''}" data-qfilter="all">All (${allQuests.length})</button>
         <button type="button" class="oa-book-pill${ctx.state.questFilter === 'active' ? ' is-active' : ''}" data-qfilter="active">Accepted (${activeQuests.length})</button>
         <button type="button" class="oa-book-pill${ctx.state.questFilter === 'completed' ? ' is-active' : ''}" data-qfilter="completed">Completed (${doneQuests.length})</button>
@@ -188,7 +202,12 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
                         ? ' <span style="color:#6c4c12">[READY]</span>'
                         : ''
                 const strike = q.status === 'botched' ? ' style="text-decoration:line-through;opacity:0.82"' : ''
-                return `<div class="oa-book-entry"${strike}><strong>${escapeHtml(q.title)}${badge}</strong>${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`
+                const isPinned = ctx.state.pinnedQuestTitle === q.title
+                const pinBtn =
+                  ctx.enhancedQolEnabled !== false
+                    ? ` <button type="button" class="oa-book-pill oa-enhanced-qol-bar${isPinned ? ' is-active' : ''}" style="padding:0 4px;font-size:9px" data-pin-quest="${escapeHtml(q.title)}" title="Pin quest to tactical HUD">${isPinned ? '📌 Pinned' : 'Pin'}</button>`
+                    : ''
+                return `<div class="oa-book-entry"${strike}><strong>${escapeHtml(q.title)}${badge}</strong>${pinBtn}${q.text ? `<p>${escapeHtml(q.text)}</p>` : ''}</div>`
               })
               .join(''))
       const storyState =
@@ -490,6 +509,19 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
         ctx.state.questFilter = f
         ctx.scheduleSync(0)
       }
+    }
+  })
+  host.querySelector<HTMLInputElement>('[data-book-search]')?.addEventListener('change', e => {
+    ctx.state.bookSearchQuery = (e.currentTarget as HTMLInputElement).value
+    ctx.state.bookPageIndex = 0
+    ctx.scheduleSync(0)
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-pin-quest]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation()
+      const qt = btn.getAttribute('data-pin-quest') ?? ''
+      ctx.state.pinnedQuestTitle = ctx.state.pinnedQuestTitle === qt ? null : qt
+      ctx.scheduleSync(0)
     }
   })
   host.querySelector<HTMLButtonElement>('[data-add-note]')?.addEventListener('click', e => {

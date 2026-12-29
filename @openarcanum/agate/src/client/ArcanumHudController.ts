@@ -135,6 +135,7 @@ export type HudHotkeyAction =
   | { readonly kind: 'toggle-window'; readonly windowId: ArcanumWindowId }
   | { readonly kind: 'quicksave' }
   | { readonly kind: 'quickload' }
+  | { readonly kind: 'toggle-presentation-preset' }
   | { readonly kind: 'close-window' }
 
 export function resolveHotkeyAction(
@@ -153,6 +154,7 @@ export function resolveHotkeyAction(
   if (key === 'Enter' && options.inTurnBasedCombat) return { kind: 'end-turn' }
   if (key === 'F7') return { kind: 'quicksave' }
   if (key === 'F8') return { kind: 'quickload' }
+  if (key === 'F9' || key === 'F11') return { kind: 'toggle-presentation-preset' }
   if (key === 'Escape') return { kind: 'close-window' }
   switch (key.toLowerCase()) {
     case 'i':
@@ -195,6 +197,8 @@ export default class ArcanumHudController {
   #epilogue: BetaEpilogueSnapshot | null = null
   #statusMessage = 'Ready in Arcanum.'
   readonly #hotbar: HotbarSlotEntry[]
+  #cachedViewModel: ArcanumHudViewModel | null = null
+  #cachedAudioMixerRef: AudioMixerSettings | null = null
 
   constructor(options?: {
     readonly session?: MultiplayerClientSession
@@ -229,28 +233,42 @@ export default class ArcanumHudController {
 
   toggleWindow(windowId: ArcanumWindowId): ArcanumWindowId {
     this.#activeWindow = this.#activeWindow === windowId ? 'none' : windowId
+    this.#cachedViewModel = null
     return this.#activeWindow
   }
 
   openWindow(windowId: ArcanumWindowId): void {
-    this.#activeWindow = windowId
+    if (this.#activeWindow !== windowId) {
+      this.#activeWindow = windowId
+      this.#cachedViewModel = null
+    }
   }
 
   closeWindows(): void {
-    this.#activeWindow = 'none'
+    if (this.#activeWindow !== 'none') {
+      this.#activeWindow = 'none'
+      this.#cachedViewModel = null
+    }
   }
 
   setCalledShot(zone: CalledShotZoneKind): void {
-    this.#calledShot = zone
+    if (this.#calledShot !== zone) {
+      this.#calledShot = zone
+      this.#cachedViewModel = null
+    }
   }
 
   setSelectedTarget(target: BetaWorldTargetInfo | null): void {
-    this.#selectedTarget = target
+    if (this.#selectedTarget !== target) {
+      this.#selectedTarget = target
+      this.#cachedViewModel = null
+    }
   }
 
   assignHotbarSlot(slotIndex: number, entry: Omit<HotbarSlotEntry, 'slotIndex'>): void {
     if (!Number.isSafeInteger(slotIndex) || slotIndex < 0 || slotIndex > 9) return
     this.#hotbar[slotIndex] = Object.freeze({ slotIndex, ...entry })
+    this.#cachedViewModel = null
   }
 
   clearHotbarSlot(slotIndex: number): void {
@@ -261,6 +279,7 @@ export default class ArcanumHudController {
       targetId: null,
       label: `${(slotIndex + 1) % 10}`,
     })
+    this.#cachedViewModel = null
   }
 
   applySnapshot(snapshot: GameplaySnapshot, statusMessage?: string): void {
@@ -274,12 +293,14 @@ export default class ArcanumHudController {
       this.#activeWindow = 'none'
     }
     if (statusMessage) this.#statusMessage = statusMessage
+    this.#cachedViewModel = null
   }
 
   applyEpilogue(epilogue: BetaEpilogueSnapshot): void {
     this.#epilogue = epilogue
     this.#activeWindow = 'epilogue'
     this.#statusMessage = `Campaign Epilogue: ${epilogue.title}`
+    this.#cachedViewModel = null
   }
 
   async receiveAudioCue(cue: BetaAudioCueEvent) {
@@ -293,14 +314,22 @@ export default class ArcanumHudController {
   ): AudioMixerSettings {
     const next = this.audio.updateMixer(patch)
     this.session.updateAudio(next)
+    this.#cachedViewModel = null
     return next
   }
 
   setStatus(message: string): void {
-    this.#statusMessage = message
+    if (this.#statusMessage !== message) {
+      this.#statusMessage = message
+      this.#cachedViewModel = null
+    }
   }
 
   get viewModel(): ArcanumHudViewModel {
+    const curMixer = this.audio.mixer
+    if (this.#cachedViewModel !== null && this.#cachedAudioMixerRef === curMixer) {
+      return this.#cachedViewModel
+    }
     const snap = this.#snapshot
     const actor = snap?.actor
     const hp = actor?.hitPoints ?? 40
@@ -315,7 +344,10 @@ export default class ArcanumHudController {
     const combat = snap?.combat
     const remainingAp = combat?.remainingAp ?? 0
     const maxAp = Math.min(24, Math.max(0, combat?.maxAp ?? 0))
-    const apPips = Array.from({ length: maxAp }, (_, index) => Object.freeze({ index, filled: index < remainingAp }))
+    const apPips =
+      maxAp === 0
+        ? EMPTY_AP_PIPS
+        : Array.from({ length: maxAp }, (_, index) => Object.freeze({ index, filled: index < remainingAp }))
 
     const wc = snap?.worldClock
     const hourStr = String(wc?.hour ?? 10).padStart(2, '0')
@@ -324,7 +356,8 @@ export default class ArcanumHudController {
     const ambient = wc?.ambientLight ?? 100
     const daylightLabel = ambient >= 75 ? 'Daylight' : ambient >= 40 ? 'Dusk / Dawn' : 'Night'
 
-    return Object.freeze({
+    this.#cachedAudioMixerRef = curMixer
+    this.#cachedViewModel = Object.freeze({
       activeWindow: this.#activeWindow,
       selectedTarget: this.#selectedTarget,
       healthVial: Object.freeze({
@@ -345,7 +378,7 @@ export default class ArcanumHudController {
       activeTurnActorId: combat?.activeActorId ?? null,
       remainingAp,
       maxAp,
-      apPips: Object.freeze(apPips),
+      apPips: apPips === EMPTY_AP_PIPS ? EMPTY_AP_PIPS : Object.freeze(apPips),
       calledShot: this.#calledShot,
       prowling: actor?.prowling ?? false,
       clockText,
@@ -354,8 +387,11 @@ export default class ArcanumHudController {
       hotbar: Object.freeze([...this.#hotbar]),
       snapshot: snap,
       epilogue: this.#epilogue,
-      audioMixer: this.audio.mixer,
+      audioMixer: curMixer,
       statusMessage: this.#statusMessage,
     })
+    return this.#cachedViewModel
   }
 }
+
+const EMPTY_AP_PIPS: readonly { readonly index: number; readonly filled: boolean }[] = Object.freeze([])

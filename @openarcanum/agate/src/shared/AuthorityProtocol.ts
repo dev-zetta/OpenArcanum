@@ -250,6 +250,16 @@ export interface BetaPlayerTradeSnapshot {
   readonly partner: BetaPlayerTradeOfferSnapshot
 }
 
+import type { ServerRulesPreset, ServerRulesetPolicy } from './ModernizationProfiles'
+import type {
+  ClockworkVendorRecord,
+  CombatBubbleSnapshot,
+  DmBroadcastSnapshot,
+  DungeonInstanceResetRecord,
+  RegionalPolarityRecord,
+  TacticalGroundPing,
+} from './network/PersistentWorldSystems'
+
 export interface BetaMultiplayerHostRulesSnapshot {
   readonly gameType: 'cooperative' | 'free-for-all' | 'roleplay'
   readonly allowPlayerKilling: boolean
@@ -258,6 +268,8 @@ export interface BetaMultiplayerHostRulesSnapshot {
   readonly minLevel: number
   readonly maxLevel: number
   readonly maxPlayers: number
+  readonly rulesPreset?: ServerRulesPreset
+  readonly ruleset?: ServerRulesetPolicy
 }
 
 export interface FastTickActorEntry {
@@ -304,4 +316,11 @@ export interface GameplaySnapshot {
   readonly partyActors?: readonly BetaRemoteActorPresence[]
   readonly fastTravel?: BetaFastTravelSnapshot
   readonly worldNpcs?: readonly BetaNpcPresenceSnapshot[]
+  readonly combatBubbles?: readonly CombatBubbleSnapshot[]
+  readonly tacticalPings?: readonly TacticalGroundPing[]
+  readonly clockworkVendors?: readonly ClockworkVendorRecord[]
+  readonly regionalPolarities?: readonly RegionalPolarityRecord[]
+  readonly dungeonResets?: readonly DungeonInstanceResetRecord[]
+  readonly dmBroadcast?: DmBroadcastSnapshot | null
+  readonly dmShroudActive?: boolean
 }

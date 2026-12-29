@@ -44,6 +44,7 @@ export interface SaveCoopAudioRendererHost {
   readonly loadCampaignSlot: (rawSlot: string) => Promise<unknown>
   readonly deleteCampaignSlot: (rawSlot: string) => Promise<unknown>
   readonly startCoopDialogueVote: () => Promise<unknown>
+  readonly openWrittenDocument?: (doc: { readonly title: string; readonly kind: 'newspaper'; readonly pages: readonly string[] }) => void
   readonly scheduleSync: (delayMs?: number) => void
 }
 
@@ -239,11 +240,52 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
           <div class="oa-coop-vote-box" style="margin-bottom:8px">
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
               <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mp-cycle-gametype="${escapeHtml(hostRules.gameType)}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Mode: ${escapeHtml(hostRules.gameType.toUpperCase())}</button>
+              <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;border-color:#b58d46;color:#f4df9e" data-mp-cycle-rulespreset="${escapeHtml(hostRules.rulesPreset ?? 'enhanced')}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Ruleset: ${escapeHtml((hostRules.rulesPreset ?? 'enhanced') === 'vanilla-1074' ? 'VANILLA 1.0.7.4' : (hostRules.rulesPreset ?? 'enhanced') === 'persistent-world' ? 'PERSISTENT WORLD' : 'ENHANCED')}</button>
               <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.allowPlayerKilling ? 'border-color:#c85242;color:#ff9e8e' : ''}" data-mp-toggle-pk="${hostRules.allowPlayerKilling ? '0' : '1'}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Player Killing: ${hostRules.allowPlayerKilling ? 'ON' : 'OFF'}</button>
               <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px;${hostRules.friendlyFireDamage ? 'border-color:#d89c42;color:#ffd08a' : ''}" data-mp-toggle-ff="${hostRules.friendlyFireDamage ? '0' : '1'}"${(snap?.actor.actorId ?? '0') !== '0' ? ' disabled title="Host only"' : ''}>Friendly Fire: ${hostRules.friendlyFireDamage ? 'ON' : 'OFF'}</button>
             </div>
-            <div class="oa-coop-muted" style="margin-top:4px">Vicinity Party XP Split: equal share within 24 tiles · Players immune to Charm/Dominate Will.</div>
+            <div class="oa-coop-muted" style="margin-top:4px">Vicinity Party XP Split: equal share within 24 tiles · Players immune to Charm/Dominate Will · Ctrl+Click world to Ping.</div>
           </div>
+          ${
+            (hostRules.rulesPreset ?? 'enhanced') !== 'vanilla-1074'
+              ? `<div class="oa-coop-vote-box" style="margin-bottom:8px;border-color:#8a6d3b">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                    <strong>⚙ Persistent World, Clockwork Vendors &amp; Live DM</strong>
+                    <span class="oa-coop-badge">${snap?.dmShroudActive ? '🎭 DM SHROUD ON' : `${(snap?.clockworkVendors ?? []).length} Vendors · ${(snap?.combatBubbles ?? []).length} Bubbles`}</span>
+                  </div>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap">
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-deploy-vendor="1">⚙ Deploy Vendor</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-stock-vendor="1">+ Stock Salve (45g)</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-collect-vendor="1">🪙 Collect Escrow</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-open-bubble="1">⚔ Combat Bubble</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-shift-polarity="-20">🏭 +Industrial</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-shift-polarity="20">✦ +Arcane</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-dm-shroud="1">🎭 DM Shroud</button>
+                    <button type="button" class="oa-coop-btn" style="padding:2px 6px;font-size:10px" data-mmo-dm-broadcast="1">📣 DM NPC Speak</button>
+                  </div>
+                  ${
+                    (snap?.clockworkVendors ?? []).length > 0
+                      ? `<div style="margin-top:5px;font-size:10.5px;color:#e8d9b5">
+                          ${(snap?.clockworkVendors ?? [])
+                            .slice(0, 2)
+                            .map(
+                              v =>
+                                `<div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:2px">
+                                  <span><strong>${escapeHtml(v.stallTitle)}</strong> (${v.listings.length} listings · Escrow ${v.earningsGold}g)</span>
+                                  ${
+                                    v.listings[0]
+                                      ? `<button type="button" class="oa-coop-btn" style="padding:1px 5px;font-size:9.5px" data-mmo-buy-vendor="${escapeHtml(v.vendorId)}" data-mmo-buy-listing="${escapeHtml(v.listings[0].listingId)}">Buy ${escapeHtml(v.listings[0].itemName)} (${v.listings[0].unitPriceGold}g)</button>`
+                                      : ''
+                                  }
+                                </div>`,
+                            )
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
           <h4>Shared Dialogue Voting &amp; Camp Sync</h4>
           ${voteHtml}
           <div style="margin-top:8px">${restHtml}</div>
@@ -371,6 +413,14 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
       .then(() => ctx.scheduleSync(0))
       .catch(() => {})
   })
+  host.querySelector<HTMLButtonElement>('[data-mp-cycle-rulespreset]')?.addEventListener('click', e => {
+    const cur = (e.currentTarget as HTMLElement).getAttribute('data-mp-cycle-rulespreset') ?? 'enhanced'
+    const next = cur === 'enhanced' ? 'vanilla-1074' : cur === 'vanilla-1074' ? 'persistent-world' : 'enhanced'
+    void ctx
+      .dispatchGameplay('mp-set-host-rules', { rulesPreset: next })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
   host.querySelector<HTMLButtonElement>('[data-mp-toggle-pk]')?.addEventListener('click', e => {
     const enable = (e.currentTarget as HTMLElement).getAttribute('data-mp-toggle-pk') === '1'
     void ctx
@@ -382,6 +432,77 @@ export function renderPartyAndCoopModal(ctx: SaveCoopAudioRendererHost, saveWin:
     const enable = (e.currentTarget as HTMLElement).getAttribute('data-mp-toggle-ff') === '1'
     void ctx
       .dispatchGameplay('mp-set-host-rules', { friendlyFireDamage: enable })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-deploy-vendor]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('clockwork-vendor', { action: 'deploy' })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-stock-vendor]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('clockwork-vendor', { action: 'stock', itemName: 'Healing Salve', quantity: 2, unitPriceGold: 45 })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-collect-vendor]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('clockwork-vendor', { action: 'collect' })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-mmo-buy-vendor]').forEach(btn => {
+    btn.onclick = () => {
+      const vendorId = btn.getAttribute('data-mmo-buy-vendor') ?? ''
+      const listingId = btn.getAttribute('data-mmo-buy-listing') ?? ''
+      if (!vendorId || !listingId) return
+      void ctx
+        .dispatchGameplay('clockwork-vendor', { action: 'buy', vendorId, listingId, quantity: 1 })
+        .then(() => ctx.scheduleSync(0))
+        .catch(() => {})
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-open-bubble]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('combat-bubble', { action: 'open', radiusTiles: 18 })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelectorAll<HTMLButtonElement>('[data-mmo-shift-polarity]').forEach(btn => {
+    btn.onclick = () => {
+      const delta = Number(btn.getAttribute('data-mmo-shift-polarity') ?? '-20')
+      void ctx
+        .dispatchGameplay('shift-regional-polarity', { delta })
+        .then(res => {
+          const pages = (res as { newspaperPages?: readonly string[] } | null)?.newspaperPages
+          if (pages && pages.length > 0 && ctx.openWrittenDocument) {
+            ctx.openWrittenDocument({
+              title: 'The Tarantian — Persistent World Edition',
+              kind: 'newspaper',
+              pages,
+            })
+          } else {
+            ctx.scheduleSync(0)
+          }
+        })
+        .catch(() => {})
+    }
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-dm-shroud]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('dm-command', { action: 'toggle-shroud' })
+      .then(() => ctx.scheduleSync(0))
+      .catch(() => {})
+  })
+  host.querySelector<HTMLButtonElement>('[data-mmo-dm-broadcast]')?.addEventListener('click', () => {
+    void ctx
+      .dispatchGameplay('dm-command', {
+        action: 'npc-speak',
+        npcName: 'Gilbert Bates',
+        text: 'Citizens of Arcanum! New steam-rail bounties and expedition charters await the bold!',
+      })
       .then(() => ctx.scheduleSync(0))
       .catch(() => {})
   })

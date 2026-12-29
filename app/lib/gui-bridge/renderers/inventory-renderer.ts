@@ -14,6 +14,12 @@ import { matchesAmmoInventoryLabel } from '../actions/oracle-equipment-rules'
 import type { OamodItemCombatStats, OamodWeaponCombatProfile } from '../data/archive-prototype-catalog'
 import type { resolveCompanionProfile as resolveCompanionProfileFn } from '../data/companion-profiles'
 import { PAPERDOLL_SLOT_RECTS } from '../data/hud-constants'
+import {
+  filterAndSortBackpackItems,
+  matchPinnedSchematicIngredient,
+  type InventoryFilterCategory,
+  type PinnedSchematicNeed,
+} from '../data/inventory-crafting-qol'
 import { ensureOverlayHost, escapeHtml, packSpatialGrid, setOverlayHtml } from '../dom-helpers'
 import type { ExtendedWindowId, ResolvedItemVisual, SelectedHeroIdentity } from '../types'
 
@@ -47,7 +53,16 @@ export interface InventoryRendererHost {
     { readonly id: string; readonly item: ItemRow; readonly weight: number; readonly tile: readonly [number, number] }
   >
   readonly recruitedNpcNames: ReadonlySet<string>
-  readonly state: { selectedInventoryItemId: string | null; inspectedCompanionName: string | null }
+  readonly state: {
+    selectedInventoryItemId: string | null
+    inspectedCompanionName: string | null
+    inventorySearchQuery?: string
+    inventoryCategoryFilter?: InventoryFilterCategory
+    inventoryAutoSort?: boolean
+    inventoryKeyringCollapsed?: boolean
+  }
+  readonly enhancedQolEnabled?: boolean
+  readonly pinnedSchematicNeeds?: readonly PinnedSchematicNeed[]
   readonly barterRetailMerchant: (action: 'buy' | 'sell' | 'close', itemQuery?: string) => Promise<unknown>
   readonly bindEntryToQuickslot: (kind: 'spell' | 'item' | 'schematic' | 'skill', id: string, label: string) => void
   readonly bindPartyMemberSwitcher: (host: HTMLElement) => void
@@ -518,9 +533,14 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
             const cellW = visual.cols * 32 - 1
             const cellH = visual.rows * 32 - 1
             const examine = ctx.describeItemStats(ci)
-            return `<button type="button" class="oa-spatial-item" draggable="true" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" data-item-detail="${escapeHtml(examine.statsLine)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(examine.tooltip)} (Click or drag to backpack)">
+            const neededFor =
+              ctx.enhancedQolEnabled !== false
+                ? matchPinnedSchematicIngredient(ci.label, ctx.pinnedSchematicNeeds ?? [])
+                : null
+            return `<button type="button" class="oa-spatial-item" draggable="true" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" data-item-detail="${escapeHtml(examine.statsLine)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''} (Click or drag to backpack)">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
             ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
+            ${neededFor ? `<span class="oa-spatial-badge" style="background:#3d2d10;color:#ffe28a" title="Needed for ${escapeHtml(neededFor)}">⚙</span>` : ''}
           </button>`
           })
           .join('')}
@@ -640,9 +660,14 @@ export function renderBarterModal(ctx: InventoryRendererHost): void {
             const cellH = visual.rows * 32 - 1
             const priceLabel = offer ? `${offer.price} gold` : undefined
             const examine = ctx.describeItemStats(it, priceLabel)
-            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${escapeHtml(examine.statsLine || (priceLabel ?? ''))}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(examine.tooltip)}">
+            const neededFor =
+              ctx.enhancedQolEnabled !== false
+                ? matchPinnedSchematicIngredient(it.label, ctx.pinnedSchematicNeeds ?? [])
+                : null
+            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${escapeHtml(examine.statsLine || (priceLabel ?? ''))}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''}">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
             ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
+            ${neededFor ? `<span class="oa-spatial-badge" style="background:#3d2d10;color:#ffe28a" title="Needed for ${escapeHtml(neededFor)}">⚙</span>` : ''}
           </button>`
           })
           .join('')}
@@ -710,12 +735,91 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
     ...unequipped,
   ]
 
+  const filteredEntries = filterAndSortBackpackItems(backpackEntries, {
+    enabled: ctx.enhancedQolEnabled !== false,
+    searchQuery: ctx.state.inventorySearchQuery,
+    category: ctx.state.inventoryCategoryFilter ?? 'all',
+    autoSort: ctx.state.inventoryAutoSort === true,
+    collapseKeyring: ctx.state.inventoryKeyringCollapsed !== false,
+    estimateAreaCells: entry => {
+      const v = ctx.resolveItemVisual(entry)
+      return v.cols * v.rows
+    },
+    makeVirtualKeyringItem: (keyCount, keyLabels) => ({
+      id: '__virtual_keyring__',
+      label: `Keyring (${keyCount} Keys: ${keyLabels.slice(0, 4).join(', ')})`,
+      qty: keyCount,
+      type: 'Key',
+      equippedSlot: undefined,
+      equipSlots: undefined,
+      prototypeId: undefined,
+      ammunition: undefined,
+      virtualGold: false,
+    }),
+  })
+
+  // Enhanced QoL Filter/Sort/Keyring Strip docked along the bottom edge of the 10x12 backpack frame (`top: 370`, hidden in Classic 1:1 & 800x600 parity)
+  const qolHost = ensureOverlayHost(invWin, 'backpack-qol-bar', { left: 10, top: 370, width: 320, height: 22 })
+  if (qolHost) {
+    qolHost.style.zIndex = '1025'
+    if (ctx.enhancedQolEnabled === false) {
+      setOverlayHtml(qolHost, '')
+    } else {
+      const curCat = ctx.state.inventoryCategoryFilter ?? 'all'
+      const cats: readonly [InventoryFilterCategory, string][] = [
+        ['all', 'All'],
+        ['weapons', 'Wpn'],
+        ['apparel', 'Arm'],
+        ['tech', 'Tech'],
+        ['herbs', 'Herb'],
+        ['keys', 'Keys'],
+      ]
+      setOverlayHtml(
+        qolHost,
+        `<div class="oa-enhanced-qol-bar" style="display:flex;align-items:center;gap:2px;background:rgba(16,12,8,0.92);border:1px solid #8a6d3b;padding:1px 3px;border-radius:3px">
+          <input type="search" data-inv-search="1" value="${escapeHtml(ctx.state.inventorySearchQuery ?? '')}" placeholder="Filter..." style="width:66px;padding:0 3px;font-size:9.5px;background:#1a130b;border:1px solid #6b5229;color:#f3e3ba" />
+          ${cats
+            .map(
+              ([cid, lbl]) =>
+                `<button type="button" class="oa-dock-btn${curCat === cid ? ' is-active' : ''}" style="padding:0 4px;font-size:9px" data-inv-cat="${cid}">${lbl}</button>`,
+            )
+            .join('')}
+          <button type="button" class="oa-dock-btn${ctx.state.inventoryAutoSort ? ' is-active' : ''}" style="padding:0 4px;font-size:9px" data-inv-autosort="1" title="Auto-pack &amp; sort backpack grid">⇅</button>
+          <button type="button" class="oa-dock-btn${ctx.state.inventoryKeyringCollapsed !== false ? ' is-active' : ''}" style="padding:0 4px;font-size:9px" data-inv-keyring="1" title="Collapse keys into virtual Keyring">🗝</button>
+        </div>`,
+        () => {
+          qolHost.querySelector<HTMLInputElement>('[data-inv-search]')?.addEventListener('change', e => {
+            ctx.state.inventorySearchQuery = (e.currentTarget as HTMLInputElement).value
+            ctx.scheduleSync(0)
+          })
+          qolHost.querySelectorAll<HTMLButtonElement>('[data-inv-cat]').forEach(btn => {
+            btn.onclick = e => {
+              e.stopPropagation()
+              ctx.state.inventoryCategoryFilter = (btn.getAttribute('data-inv-cat') ?? 'all') as InventoryFilterCategory
+              ctx.scheduleSync(0)
+            }
+          })
+          qolHost.querySelector<HTMLButtonElement>('[data-inv-autosort]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            ctx.state.inventoryAutoSort = !ctx.state.inventoryAutoSort
+            ctx.scheduleSync(0)
+          })
+          qolHost.querySelector<HTMLButtonElement>('[data-inv-keyring]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            ctx.state.inventoryKeyringCollapsed = !(ctx.state.inventoryKeyringCollapsed !== false)
+            ctx.scheduleSync(0)
+          })
+        },
+      )
+    }
+  }
+
   // Exact 10x12 32px spatial tile grid inside inventor.png (`[10, 8, 320, 384]`)
   const invHost = ensureOverlayHost(invWin, 'backpack-grid', { left: 10, top: 8, width: 320, height: 384 })
   if (invHost) {
     invHost.setAttribute('data-arcanum-window', 'inventory')
     const placed = packSpatialGrid(
-      backpackEntries.map(it => ({ item: it, visual: ctx.resolveItemVisual(it) })),
+      filteredEntries.map(it => ({ item: it, visual: ctx.resolveItemVisual(it) })),
       10,
       12,
     )
@@ -735,10 +839,14 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
               ctx.state.inspectedCompanionName && !it.virtualGold
                 ? ` (Double-click to give/equip on ${ctx.state.inspectedCompanionName})`
                 : ''
-            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" ${!it.virtualGold ? 'draggable="true"' : ''} data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(it.label)}" data-inv-detail="${escapeHtml(examine.statsLine)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px" title="${escapeHtml(examine.tooltip)}${escapeHtml(transferHint)}">
-            ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
+            const neededFor =
+              ctx.enhancedQolEnabled !== false && !it.virtualGold
+                ? matchPinnedSchematicIngredient(it.label, ctx.pinnedSchematicNeeds ?? [])
+                : null
+            return `<button type="button" class="oa-spatial-item${selected ? ' is-selected' : ''}${isUnid ? ' is-unidentified' : ''}" ${!it.virtualGold && it.id !== '__virtual_keyring__' ? 'draggable="true"' : ''} data-inv-id="${escapeHtml(it.id)}" data-inv-name="${escapeHtml(it.label)}" data-inv-detail="${escapeHtml(examine.statsLine)}" data-inv-gold="${it.virtualGold ? '1' : '0'}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''}${escapeHtml(transferHint)}">
+            ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.id === '__virtual_keyring__' ? 'KEY' : it.label.slice(0, 3))}</span>`}
             ${!it.virtualGold && it.qty > 1 ? `<span class="oa-spatial-qty">${it.qty}</span>` : ''}
-            ${isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
+            ${neededFor ? `<span class="oa-spatial-badge" style="background:#3d2d10;color:#ffe28a">⚙</span>` : isUnid ? `<span class="oa-spatial-badge oa-spatial-badge--unid">?</span>` : dur && dur.condition < dur.maxCondition ? `<span class="oa-spatial-badge${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}</span>` : ''}
           </button>`
           })
           .join('')}

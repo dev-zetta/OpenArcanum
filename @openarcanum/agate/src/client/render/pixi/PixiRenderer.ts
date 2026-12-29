@@ -141,7 +141,7 @@ export default class PixiRenderer extends BaseRenderer {
     })
     this.viewport.on('pointerout', () => this.onDisplayObjectHover(null))
 
-    this.viewport.drag().pinch().wheel().decelerate()
+    this.viewport.drag().pinch().wheel().decelerate().clampZoom({ minScale: 0.75, maxScale: 2.0 })
 
     // default layers
     this.layers = {

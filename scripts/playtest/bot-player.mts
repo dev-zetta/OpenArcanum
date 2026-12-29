@@ -157,7 +157,9 @@ async function runBot(): Promise<void> {
       scenario: { type: 'string', default: 'crash-site-to-shrouded-hills' },
       show: { type: 'boolean', default: true },
       headless: { type: 'boolean', default: false },
+      uncapped: { type: 'boolean', default: false },
       record: { type: 'boolean', default: false },
+      'no-video': { type: 'boolean', default: false },
       'record-fps': { type: 'string', default: '12' },
       'out-dir': { type: 'string' },
       'timeout-ms': { type: 'string', default: '45000' },
@@ -168,7 +170,9 @@ async function runBot(): Promise<void> {
 
   const scenario = String(values.scenario ?? 'crash-site-to-shrouded-hills')
   const show = values.headless ? false : Boolean(values.show)
+  const uncapped = Boolean(values.uncapped)
   const recordVideo = Boolean(values.record)
+  const noVideo = Boolean(values['no-video'])
   const recordFps = Math.max(5, Math.min(30, Number(values['record-fps'] ?? '12')))
   const timeoutMs = Number(values['timeout-ms'] ?? '45000')
   const maxDialogueTurns = Math.max(3, Number(values['max-dialogue-turns'] ?? '12'))
@@ -252,7 +256,7 @@ async function runBot(): Promise<void> {
   }
 
   try {
-    await launchPlaytestSession({ show, sessionFile, timeoutMs })
+    await launchPlaytestSession({ show, uncapped, sessionFile, timeoutMs })
 
     // Goal 1: Start new game on retail Arcanum1-024-fixed
     await recordStep('boot-game', 'start-game', async () => {
@@ -273,7 +277,7 @@ async function runBot(): Promise<void> {
       await callPlaytestApi(
         'POST',
         '/record/start',
-        { outDir, name: scenario, fps: recordFps, maxDurationSec: 180 },
+        { outDir, name: scenario, fps: recordFps, maxDurationSec: 180, ...(noVideo ? { captureVideo: false } : {}) },
         sessionFile,
       ).then(() => {
         recordingActive = true
@@ -380,9 +384,17 @@ async function runBot(): Promise<void> {
       const xpBefore = stBefore.rendererState?.hero?.xp ?? 0
       const nearby = stBefore.rendererState?.nearbyEntities ?? []
       // Prefer an isolated Ailing Wolf over multi-enemy Kite Shaman packs at Level 1
-      const sortedHostiles = nearby
-        .filter(e => !e.dead && (e.type === 'Npc' || e.type === 'Critter') && /wolf|kite|rat|goblin|bandit|orc/i.test(e.name))
-        .sort((a, b) => (/wolf/i.test(a.name) ? -1 : 1) - (/wolf/i.test(b.name) ? -1 : 1) || a.distance - b.distance)
+      const candidateHostiles = nearby.filter(
+        e => !e.dead && (e.type === 'Npc' || e.type === 'Critter') && /wolf|kite|rat|goblin|bandit|orc/i.test(e.name),
+      )
+      const countPackNeighbors = (target: BotEntity): number =>
+        candidateHostiles.filter(other => other.id !== target.id && tileDistance(other.tile, target.tile) <= 10).length
+      const sortedHostiles = [...candidateHostiles].sort(
+        (a, b) =>
+          countPackNeighbors(a) - countPackNeighbors(b) ||
+          (/wolf/i.test(a.name) ? -1 : 1) - (/wolf/i.test(b.name) ? -1 : 1) ||
+          a.distance - b.distance,
+      )
       const hostile = sortedHostiles[0]
       await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
       await sleep(120)
@@ -402,16 +414,16 @@ async function runBot(): Promise<void> {
         await sleep(100)
       }
       // Walk into close melee range first, then engage in Turn-Based combat so nearby pack mobs cannot free-swing during looting
-      if (hostile.tile && hostile.distance > 2.5) {
+      if (hostile.tile && hostile.distance > 2.2) {
         await callPlaytestApi('POST', '/walk', { x: hostile.tile[0] - 1, y: hostile.tile[1] }, sessionFile)
-        await sleep(250)
+        await sleep(350)
       }
       await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
       await sleep(80)
       let killed = false
       let strikes = 0
       await callPlaytestApi('POST', '/fate', { power: 'Guaranteed Critical Hit' }, sessionFile).catch(() => {})
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 8; i++) {
         const atk = (await callPlaytestApi(
           'POST',
           '/attack',
@@ -430,6 +442,12 @@ async function runBot(): Promise<void> {
         if (!curHostile || curHostile.dead) {
           killed = true
           break
+        }
+        if ((checkSt.rendererState?.hero?.hp?.[0] ?? 20) <= 10) {
+          await callPlaytestApi('POST', '/fate', { power: 'Heal Yourself' }, sessionFile).catch(() => {})
+        }
+        if (curHostile.tile && curHostile.distance > 2.2) {
+          await callPlaytestApi('POST', '/walk', { x: curHostile.tile[0] - 1, y: curHostile.tile[1] }, sessionFile).catch(() => {})
         }
         await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile).catch(() => {})
         await sleep(120)
@@ -530,27 +548,30 @@ async function runBot(): Promise<void> {
       // Goal 8: Overland Travel to Tarant + Walk Verification
       await recordStep('travel-to-tarant', 'overland-tarant-and-walk', async () => {
         await callPlaytestApi('POST', '/travel', { destination: 'Tarant' }, sessionFile)
-        await sleep(450)
+        await sleep(900)
         const stBefore = await fetchStatus()
         const t0 = stBefore.rendererState?.hero?.tile
         let moved = 0
         if (t0) {
           const offsets: readonly (readonly [number, number])[] = [
-            [3, -3],
-            [-3, 3],
-            [3, 3],
-            [-3, -3],
-            [-4, 0],
-            [0, -4],
-            [4, 0],
-            [0, 4],
+            [4, -4],
+            [-4, 4],
+            [4, 4],
+            [-4, -4],
+            [-5, 0],
+            [0, -5],
+            [5, 0],
+            [0, 5],
           ]
           for (const [dx, dy] of offsets) {
             await callPlaytestApi('POST', '/walk', { x: t0[0] + dx, y: t0[1] + dy }, sessionFile)
-            await sleep(350)
-            const stAfter = await fetchStatus()
-            const t1 = stAfter.rendererState?.hero?.tile ?? t0
-            moved = tileDistance(t0, t1)
+            for (let poll = 0; poll < 3; poll++) {
+              await sleep(220)
+              const stAfter = await fetchStatus()
+              const t1 = stAfter.rendererState?.hero?.tile ?? t0
+              moved = tileDistance(t0, t1)
+              if (moved > 0.5) break
+            }
             if (moved > 0.5) break
           }
           tilesWalked += Math.round(moved)
@@ -666,9 +687,11 @@ async function runBot(): Promise<void> {
       // Goal 10: Enter The Void (real cross-map transition to `Void`) & Trigger Reactive Campaign Epilogue
       await recordStep('void-and-epilogue-completion', 'endgame-epilogue', async () => {
         await callPlaytestApi('POST', '/travel', { destination: 'The Void' }, sessionFile)
-        await sleep(650)
-        const stVoid = await fetchStatus()
-        const voidMapId = stVoid.rendererState?.mapId ?? null
+        let stVoid = await fetchStatus()
+        for (let attempt = 0; attempt < 32 && stVoid.rendererState?.mapId !== 'Void'; attempt++) {
+          await sleep(250)
+          stVoid = await fetchStatus()
+        }
         await captureShot('13-void-arrival.png')
         await callPlaytestApi(
           'POST',
@@ -683,6 +706,13 @@ async function runBot(): Promise<void> {
           sessionFile,
         )
         await sleep(300)
+        if (stVoid.rendererState?.mapId !== 'Void') {
+          for (let attempt = 0; attempt < 16 && stVoid.rendererState?.mapId !== 'Void'; attempt++) {
+            await sleep(250)
+            stVoid = await fetchStatus()
+          }
+        }
+        const voidMapId = stVoid.rendererState?.mapId ?? null
         await callPlaytestApi('POST', '/movie', { action: 'skip-queue' }, sessionFile).catch(() => {})
         await sleep(150)
         const shot = await captureShot('14-void-epilogue.png')
@@ -706,8 +736,11 @@ async function runBot(): Promise<void> {
       for (const d of dungeons) {
         await recordStep(`dungeon-${d.expectedMapId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, 'enter-dungeon', async () => {
           await callPlaytestApi('POST', '/travel', { destination: d.name }, sessionFile)
-          await sleep(600)
-          const st = await fetchStatus()
+          let st = await fetchStatus()
+          for (let attempt = 0; attempt < 24 && st.rendererState?.mapId !== d.expectedMapId; attempt++) {
+            await sleep(250)
+            st = await fetchStatus()
+          }
           const actualMap = st.rendererState?.mapId ?? null
           const shot = await captureShot(d.shot)
           return {

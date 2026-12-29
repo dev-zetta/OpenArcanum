@@ -132,6 +132,7 @@ export function spawnFloatingCombatText(
   kind: CombatFloatKind,
   options?: { readonly offsetX?: number; readonly offsetY?: number; readonly delayMs?: number },
 ): void {
+  if (!b.getEffectiveClientPresentation().floatingCombatText) return
   const layer = ensureVfxLayer()
   if (!layer) return
   const delayMs = options?.delayMs ?? 0
@@ -368,6 +369,114 @@ export function spawnProjectileTracer(
   }
 }
 
+export type HitMaterialArchetype = 'mechanical' | 'stone-bone' | 'spectral' | 'organic'
+
+const activeIsoRecoils = new WeakMap<object, { baseX: number; baseY: number; timerId: number }>()
+
+export function classifyTargetHitMaterial(targetName: string): HitMaterialArchetype {
+  const norm = targetName.trim()
+  if (/automaton|arachnid|mechanized|clockwork|turret|decoy|steam|engine|medical|tesla|gadget/i.test(norm)) {
+    return 'mechanical'
+  }
+  if (/golem|elemental|ore|rock|stone|skeleton|lich|statue|crystal/i.test(norm)) {
+    return 'stone-bone'
+  }
+  if (/ghost|wraith|spirit|phantom|shade|spectre|demon|void|banshee/i.test(norm)) {
+    return 'spectral'
+  }
+  return 'organic'
+}
+
+/** Spawns material-aware directional splatter/sparks (blood vs. Automaton oil & brass gears vs. stone shards) and micro hit-stop recoil. */
+export function spawnMaterialHitImpact(
+  b: AuthoritativeGuiBridge,
+  tileX: number,
+  tileY: number,
+  options?: { readonly targetName?: string; readonly critical?: boolean },
+): void {
+  const pres = b.getEffectiveClientPresentation()
+  if (!pres.steampunkParticles) return
+  const layer = ensureVfxLayer()
+  if (!layer) return
+
+  // Resolve target entity at or adjacent to (tileX, tileY) for material classification & micro hit-stop
+  let matchedName = options?.targetName ?? ''
+  let matchedIso: { position?: { x: number; y: number } } | null = null
+  const entities = (
+    b.client as unknown as {
+      world?: { entityManager?: { entities?: Map<string, Record<string, unknown>> } }
+    }
+  )?.world?.entityManager?.entities
+  if (entities) {
+    for (const ent of entities.values()) {
+      const loc = (ent.base as { location?: { x?: number; y?: number }; type?: string } | undefined)?.location
+      if (!loc) continue
+      if (Math.abs(Math.round(loc.x ?? -999) - tileX) <= 1 && Math.abs(Math.round(loc.y ?? -999) - tileY) <= 1) {
+        const typ = String((ent.base as { type?: string } | undefined)?.type ?? '')
+        if (typ === 'Npc' || typ === 'PC' || typ === 'Critter') {
+          if (!matchedName) matchedName = b.resolveEntityDisplayName(ent) || ''
+          matchedIso =
+            ((ent.visual as { classes?: { current?: { sprite?: { iso?: { position?: { x: number; y: number } } } } } } | undefined)
+              ?.classes?.current?.sprite?.iso) ?? null
+          break
+        }
+      }
+    }
+  }
+
+  // Micro hit-stop / recoil nudge on critical or heavy impacts (drift-safe under rapid overlapping hits)
+  if (matchedIso?.position && !(matchedIso as { destroyed?: boolean }).destroyed) {
+    const isoRef = matchedIso
+    const pos = isoRef.position!
+    const existingRecoil = activeIsoRecoils.get(isoRef)
+    const baseX = existingRecoil ? existingRecoil.baseX : pos.x
+    const baseY = existingRecoil ? existingRecoil.baseY : pos.y
+    if (existingRecoil) window.clearTimeout(existingRecoil.timerId)
+    const nudge = options?.critical ? 5 : 2.5
+    pos.x = baseX + (Math.random() > 0.5 ? nudge : -nudge)
+    pos.y = baseY - nudge * 0.6
+    const timerId = window.setTimeout(() => {
+      activeIsoRecoils.delete(isoRef)
+      if ((isoRef as { destroyed?: boolean }).destroyed || !isoRef.position) return
+      if (Math.abs(isoRef.position.x - baseX) <= 8) isoRef.position.x = baseX
+      if (Math.abs(isoRef.position.y - baseY) <= 8) isoRef.position.y = baseY
+    }, 45)
+    activeIsoRecoils.set(isoRef, { baseX, baseY, timerId })
+  }
+
+  const mat = classifyTargetHitMaterial(matchedName)
+  const pt = projectTileToScreen(b, tileX, tileY)
+  const shardCount = options?.critical ? 8 : 5
+  const palette: Record<HitMaterialArchetype, readonly [string, string, string]> = {
+    mechanical: ['#ffd86b', '#ff8c24', '2px'], // Brass gear sparks & hot oil
+    'stone-bone': ['#e3ddd0', '#968e7e', '1px'], // Stone / bone chips
+    spectral: ['#d8a6ff', '#6a35d4', '50%'], // Ectoplasmic wisps
+    organic: ['#e0241e', '#6e0808', '50%'], // Directional crimson droplets
+  }
+  const [cPrimary, cSecondary, radiusCss] = palette[mat]
+
+  for (let i = 0; i < shardCount; i++) {
+    const shard = document.createElement('div')
+    const ang = (Math.PI * 2 * i) / shardCount + (Math.random() - 0.5) * 0.55
+    const dist = 16 + Math.random() * (options?.critical ? 24 : 15)
+    const dx = Math.round(Math.cos(ang) * dist)
+    const dy = Math.round(Math.sin(ang) * dist * 0.65 - 8)
+    const sz = mat === 'mechanical' ? 5 : 4
+    shard.style.cssText = `position:absolute;left:${Math.round(pt.x)}px;top:${Math.round(pt.y + 8)}px;width:${sz}px;height:${sz}px;border-radius:${radiusCss};background:${i % 2 === 0 ? cPrimary : cSecondary};box-shadow:0 0 6px ${cPrimary};pointer-events:none;`
+    layer.appendChild(shard)
+    if (typeof shard.animate === 'function') {
+      shard.animate(
+        [
+          { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
+          { transform: `translate(${dx}px, ${dy + 10}px) scale(0.35)`, opacity: 0 },
+        ],
+        { duration: 310, easing: 'cubic-bezier(0.16, 0.84, 0.44, 1)', fill: 'forwards' },
+      )
+    }
+    window.setTimeout(() => shard.remove(), 330)
+  }
+}
+
 /** Spawns a GPU-shader (WGSL/GLSL) elemental burst & shockwave ring at `(tileX, tileY)`. */
 export function spawnImpactBurst(
   b: AuthoritativeGuiBridge,
@@ -375,6 +484,9 @@ export function spawnImpactBurst(
   tileY: number,
   kind: CombatBurstKind,
 ): void {
+  if (kind !== 'heal') {
+    spawnMaterialHitImpact(b, tileX, tileY, { critical: kind === 'fire' })
+  }
   const gpu = getGpuVfx(b)
   if (gpu) {
     const [wx, wy] = tileToWorldXY(tileX, tileY, 24)

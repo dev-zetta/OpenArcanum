@@ -44,6 +44,8 @@ uniform float uTorchActive;
 uniform float uAspect;
 uniform vec4 uTintColor;
 uniform vec2 uHeroUV;
+uniform float uTiltShift;
+uniform float uInterference;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -151,6 +153,26 @@ void main() {
     outAlpha = clamp(outAlpha + vig, 0.0, 0.92);
   }
 
+  // Optional HD-2D tilt-shift depth framing at far top/bottom viewport edges
+  if (uTiltShift > 0.01) {
+    float edgeBand = max(smoothstep(0.16, 0.0, uv.y), smoothstep(0.84, 1.0, uv.y));
+    float dofHaze = edgeBand * uTiltShift * 0.22;
+    outRgb += vec3(0.04, 0.035, 0.05) * dofHaze;
+    outAlpha = clamp(outAlpha + dofHaze, 0.0, 0.92);
+  }
+
+  // Magick vs. Tech aptitude interference aura shimmer around hero
+  if (abs(uInterference) > 0.05) {
+    vec2 diff = (uv - uHeroUV) * vec2(uAspect, 1.0);
+    float dist = length(diff);
+    float ring = smoothstep(0.24, 0.09, dist) * smoothstep(0.02, 0.09, dist);
+    float wave = sin(dist * 72.0 - uTime * 8.5) * 0.5 + 0.5;
+    float pulse = ring * (0.04 + 0.06 * wave) * min(1.0, abs(uInterference));
+    vec3 auraColor = uInterference > 0.0 ? vec3(0.68, 0.36, 1.0) : vec3(0.32, 0.86, 1.0);
+    outRgb += auraColor * pulse;
+    outAlpha = clamp(outAlpha + pulse * 0.45, 0.0, 0.92);
+  }
+
   finalColor = vec4(outRgb, outAlpha);
 }
 `
@@ -176,6 +198,8 @@ struct WeatherUniforms {
   uAspect: f32,
   uTintColor: vec4<f32>,
   uHeroUV: vec2<f32>,
+  uTiltShift: f32,
+  uInterference: f32,
 };
 
 @group(0) @binding(0) var<uniform> globalUniforms: GlobalUniforms;
@@ -245,6 +269,8 @@ fn mainFrag(@location(0) vUV: vec2<f32>) -> @location(0) vec4<f32> {
   let uAspect = weatherUniforms.uAspect;
   let tint = weatherUniforms.uTintColor;
   let heroUV = weatherUniforms.uHeroUV;
+  let uTiltShift = weatherUniforms.uTiltShift;
+  let uInterference = weatherUniforms.uInterference;
 
   var outRgb = tint.rgb;
   var outAlpha = tint.a;
@@ -307,6 +333,24 @@ fn mainFrag(@location(0) vUV: vec2<f32>) -> @location(0) vec4<f32> {
     outAlpha = clamp(outAlpha + vig, 0.0, 0.92);
   }
 
+  if (uTiltShift > 0.01) {
+    let edgeBand = max(smoothstep(0.16, 0.0, uv.y), smoothstep(0.84, 1.0, uv.y));
+    let dofHaze = edgeBand * uTiltShift * 0.22;
+    outRgb = outRgb + vec3<f32>(0.04, 0.035, 0.05) * dofHaze;
+    outAlpha = clamp(outAlpha + dofHaze, 0.0, 0.92);
+  }
+
+  if (abs(uInterference) > 0.05) {
+    let diff = (uv - heroUV) * vec2<f32>(uAspect, 1.0);
+    let dist = length(diff);
+    let ring = smoothstep(0.24, 0.09, dist) * smoothstep(0.02, 0.09, dist);
+    let wave = sin(dist * 72.0 - uTime * 8.5) * 0.5 + 0.5;
+    let pulse = ring * (0.04 + 0.06 * wave) * min(1.0, abs(uInterference));
+    let auraColor = select(vec3<f32>(0.32, 0.86, 1.0), vec3<f32>(0.68, 0.36, 1.0), uInterference > 0.0);
+    outRgb = outRgb + auraColor * pulse;
+    outAlpha = clamp(outAlpha + pulse * 0.45, 0.0, 0.92);
+  }
+
   return vec4<f32>(outRgb, outAlpha);
 }
 `
@@ -334,6 +378,8 @@ const WEATHER_MODE_INDEX: Record<AtmosphereWeatherKind, number> = {
 export class WeatherAtmosphereOverlay {
   readonly mesh: PIXI.Mesh<PIXI.MeshGeometry, PIXI.Shader>
   private readonly uniforms: PIXI.UniformGroup
+  private readonly tintBuf = new Float32Array([0, 0, 0, 0])
+  private readonly heroUvBuf = new Float32Array([0.5, 0.5])
   private clockSec = 0
   private active = false
 
@@ -348,8 +394,10 @@ export class WeatherAtmosphereOverlay {
       uWeatherMode: { value: 0, type: 'f32' },
       uTorchActive: { value: 0, type: 'f32' },
       uAspect: { value: 16 / 9, type: 'f32' },
-      uTintColor: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-      uHeroUV: { value: new Float32Array([0.5, 0.5]), type: 'vec2<f32>' },
+      uTintColor: { value: this.tintBuf, type: 'vec4<f32>' },
+      uHeroUV: { value: this.heroUvBuf, type: 'vec2<f32>' },
+      uTiltShift: { value: 0, type: 'f32' },
+      uInterference: { value: 0, type: 'f32' },
     })
     const shader = new PIXI.Shader({
       glProgram: PIXI.GlProgram.from({
@@ -380,21 +428,67 @@ export class WeatherAtmosphereOverlay {
     readonly screenHeight: number
     readonly heroScreenX?: number
     readonly heroScreenY?: number
+    readonly tiltShiftStrength?: number
+    readonly interferenceSigned?: number
   }): void {
     const w = Math.max(1, opts.screenWidth)
     const h = Math.max(1, opts.screenHeight)
-    this.mesh.scale.set(w, h)
+    if (this.mesh.scale.x !== w || this.mesh.scale.y !== h) {
+      this.mesh.scale.set(w, h)
+    }
     const weatherIdx = WEATHER_MODE_INDEX[opts.weather] ?? 0
     const tint = PHASE_TINTS[opts.phase] ?? PHASE_TINTS.day
-    this.uniforms.uniforms.uWeatherMode = weatherIdx
-    this.uniforms.uniforms.uTorchActive = opts.torchActive ? 1 : 0
-    this.uniforms.uniforms.uAspect = w / h
-    this.uniforms.uniforms.uTintColor = new Float32Array(tint)
-    this.uniforms.uniforms.uHeroUV = new Float32Array([
-      Math.max(0.05, Math.min(0.95, (opts.heroScreenX ?? w * 0.5) / w)),
-      Math.max(0.05, Math.min(0.95, (opts.heroScreenY ?? h * 0.5) / h)),
-    ])
-    this.active = weatherIdx > 0 || tint[3] > 0.001 || opts.torchActive
+    const tiltShift = Math.max(0, Math.min(1, opts.tiltShiftStrength ?? 0))
+    const interference = Math.max(-1, Math.min(1, opts.interferenceSigned ?? 0))
+    const torchNum = opts.torchActive ? 1 : 0
+    const aspect = w / h
+    const heroU = Math.max(0.05, Math.min(0.95, (opts.heroScreenX ?? w * 0.5) / w))
+    const heroV = Math.max(0.05, Math.min(0.95, (opts.heroScreenY ?? h * 0.5) / h))
+
+    const u = this.uniforms.uniforms
+    let dirty = false
+    if (u.uWeatherMode !== weatherIdx) {
+      u.uWeatherMode = weatherIdx
+      dirty = true
+    }
+    if (u.uTorchActive !== torchNum) {
+      u.uTorchActive = torchNum
+      dirty = true
+    }
+    if (Math.abs((u.uAspect as number) - aspect) > 1e-4) {
+      u.uAspect = aspect
+      dirty = true
+    }
+    if (
+      this.tintBuf[0] !== tint[0] ||
+      this.tintBuf[1] !== tint[1] ||
+      this.tintBuf[2] !== tint[2] ||
+      this.tintBuf[3] !== tint[3]
+    ) {
+      this.tintBuf[0] = tint[0]
+      this.tintBuf[1] = tint[1]
+      this.tintBuf[2] = tint[2]
+      this.tintBuf[3] = tint[3]
+      dirty = true
+    }
+    if (Math.abs(this.heroUvBuf[0]! - heroU) > 1e-3 || Math.abs(this.heroUvBuf[1]! - heroV) > 1e-3) {
+      this.heroUvBuf[0] = heroU
+      this.heroUvBuf[1] = heroV
+      dirty = true
+    }
+    if (u.uTiltShift !== tiltShift) {
+      u.uTiltShift = tiltShift
+      dirty = true
+    }
+    if (u.uInterference !== interference) {
+      u.uInterference = interference
+      dirty = true
+    }
+    if (dirty) {
+      this.uniforms.update()
+    }
+    this.active =
+      weatherIdx > 0 || tint[3] > 0.001 || opts.torchActive || tiltShift > 0.01 || Math.abs(interference) > 0.05
     this.mesh.visible = this.active
   }
 

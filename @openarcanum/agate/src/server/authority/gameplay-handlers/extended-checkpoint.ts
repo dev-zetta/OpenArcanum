@@ -4,6 +4,14 @@
  * extracted from GameplayRuntime.ts.
  */
 
+import type { FollowerGambitPresetId } from '../../../shared/combat/EnhancedGameplayRules'
+import type {
+  ClockworkVendorListing,
+  ClockworkVendorRecord,
+  DungeonInstanceResetRecord,
+  RegionalPolarityRecord,
+} from '../../../shared/network/PersistentWorldSystems'
+
 export type WeatherKind = 'clear' | 'overcast' | 'rain' | 'storm' | 'fog'
 
 export interface TownBountyRecord {
@@ -42,6 +50,8 @@ export interface DeployedTrapRecord {
   damage: number
   immobilizeRounds: number
   armed: boolean
+  ownerActorId?: string
+  consumedFromInventory?: boolean
 }
 
 export interface EquipmentConditionRecord {
@@ -59,6 +69,7 @@ export interface FollowerProgressionRecord {
   xp: number
   maxHp: number
   upgrades: string[]
+  gambitPreset?: FollowerGambitPresetId
 }
 
 export interface ArcaneStaffChargeRecord {
@@ -116,6 +127,8 @@ export interface SummonedAllyRecord {
   upkeepFatigue: number
   order: 'attack' | 'guard' | 'follow' | 'wait'
   active: boolean
+  ownerActorId?: string
+  consumedFromInventory?: boolean
 }
 
 export interface CompanionAiStateRecord {
@@ -128,6 +141,7 @@ export interface CompanionAiStateRecord {
   resurrectCount: number
   healsPerformed: number
   attacksPerformed: number
+  gambitPreset?: FollowerGambitPresetId
 }
 
 export interface FactionStandingRecord {
@@ -158,6 +172,9 @@ export interface BetaExtendedCampaignCheckpoint {
   readonly summonedAllies?: readonly [string, SummonedAllyRecord[]][]
   readonly companionAiStates?: readonly [string, CompanionAiStateRecord[]][]
   readonly factionStandings?: readonly [string, FactionStandingRecord[]][]
+  readonly clockworkVendors?: readonly [string, ClockworkVendorRecord][]
+  readonly regionalPolarities?: readonly [string, RegionalPolarityRecord][]
+  readonly dungeonResets?: readonly [string, DungeonInstanceResetRecord][]
 }
 
 export interface BetaExtendedRuntimeMaps {
@@ -179,6 +196,9 @@ export interface BetaExtendedRuntimeMaps {
   readonly summonedAllies: Map<string, SummonedAllyRecord[]>
   readonly companionAiStates: Map<string, CompanionAiStateRecord[]>
   readonly factionStandings: Map<string, FactionStandingRecord[]>
+  readonly clockworkVendors: Map<string, ClockworkVendorRecord>
+  readonly regionalPolarities: Map<string, RegionalPolarityRecord>
+  readonly dungeonResets: Map<string, DungeonInstanceResetRecord>
 }
 
 export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps): BetaExtendedCampaignCheckpoint {
@@ -201,6 +221,12 @@ export function exportExtendedCampaignCheckpoint(maps: BetaExtendedRuntimeMaps):
     summonedAllies: [...maps.summonedAllies.entries()].map(([k, v]) => [k, v.map(a => ({ ...a }))]),
     companionAiStates: [...maps.companionAiStates.entries()].map(([k, v]) => [k, v.map(c => ({ ...c }))]),
     factionStandings: [...maps.factionStandings.entries()].map(([k, v]) => [k, v.map(f => ({ ...f }))]),
+    clockworkVendors: [...maps.clockworkVendors.entries()].map(([k, v]) => [
+      k,
+      { ...v, tile: [v.tile[0], v.tile[1]] as const, listings: v.listings.map(l => ({ ...l })) },
+    ]),
+    regionalPolarities: [...maps.regionalPolarities.entries()].map(([k, v]) => [k, { ...v }]),
+    dungeonResets: [...maps.dungeonResets.entries()].map(([k, v]) => [k, { ...v }]),
   }
 }
 
@@ -286,6 +312,24 @@ export function importExtendedCampaignCheckpoint(
     maps.factionStandings.clear()
     for (const [k, v] of ext.factionStandings)
       maps.factionStandings.set(k, v.map((f: FactionStandingRecord) => ({ ...f })))
+  }
+  if (Array.isArray(ext.clockworkVendors)) {
+    maps.clockworkVendors.clear()
+    for (const [k, v] of ext.clockworkVendors) {
+      maps.clockworkVendors.set(k, {
+        ...v,
+        tile: [v.tile[0], v.tile[1]] as const,
+        listings: v.listings.map((l: ClockworkVendorListing) => ({ ...l })),
+      })
+    }
+  }
+  if (Array.isArray(ext.regionalPolarities)) {
+    maps.regionalPolarities.clear()
+    for (const [k, v] of ext.regionalPolarities) maps.regionalPolarities.set(k, { ...v })
+  }
+  if (Array.isArray(ext.dungeonResets)) {
+    maps.dungeonResets.clear()
+    for (const [k, v] of ext.dungeonResets) maps.dungeonResets.set(k, { ...v })
   }
   return nextWeather
 }

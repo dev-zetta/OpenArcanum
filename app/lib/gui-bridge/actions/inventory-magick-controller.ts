@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
-import { ArcanumHudController, type BetaWorldTargetInfo } from '@openarcanum/agate/browser'
+import {
+  ArcanumHudController,
+  computeEnhancedCraftedBatchQuantity,
+  type BetaWorldTargetInfo,
+} from '@openarcanum/agate/browser'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
 import type { PaganGodAltarSpec, SummonedConstructAlly } from '../types'
 import {
@@ -2469,22 +2473,56 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
 
   const [ingALabel, ingBLabel] = b.resolveSchematicIngredients(schematic)
   const inv = b.getUnifiedInventoryItems().filter(i => !i.equippedSlot)
+  const allowPartyPull = b.controller.viewModel.snapshot?.hostRules?.ruleset?.craftFromParty !== false
   const matchesIng = (row: ItemRow, humanLabel: string, rawCode: string): boolean => {
     const l = row.label.toLowerCase()
     const h = humanLabel.toLowerCase()
     const r = rawCode.toLowerCase()
     return l === h || l === r || l.includes(h) || h.includes(l)
   }
-  const itemA = inv.find(row => matchesIng(row, ingALabel, schematic.ingredientA))
+
+  const findFollowerPackIngredient = (
+    humanLabel: string,
+    rawCode: string,
+    excludeId?: string,
+  ): { readonly companionName: string; readonly item: ItemRow } | null => {
+    if (!allowPartyPull) return null
+    for (const rawName of b.recruitedNpcNames) {
+      const canon = b.resolveCanonicalCompanionName(rawName) ?? rawName
+      const gear = b.ensureCompanionGearInitialized(canon)
+      const hit = gear.pack.find(row => (row.id !== excludeId || (row.quantity ?? 1) >= 2) && matchesIng(row, humanLabel, rawCode))
+      if (hit) return { companionName: canon, item: hit }
+    }
+    return null
+  }
+
+  let itemA = inv.find(row => matchesIng(row, ingALabel, schematic.ingredientA))
+  let pulledFromA: string | null = null
+  if (!itemA) {
+    const partyHitA = findFollowerPackIngredient(ingALabel, schematic.ingredientA)
+    if (partyHitA) {
+      itemA = partyHitA.item
+      pulledFromA = partyHitA.companionName
+    }
+  }
   if (!itemA) {
     const msg = `Missing ingredient: ${ingALabel} (for ${schematic.name})`
     b.pushLog(msg)
     b.scheduleSync(0)
     return { ok: false, schematicId: schematic.id, error: msg }
   }
-  const itemB = inv.find(
+
+  let itemB = inv.find(
     row => (row.id !== itemA.id || (row.quantity ?? 1) >= 2) && matchesIng(row, ingBLabel, schematic.ingredientB),
   )
+  let pulledFromB: string | null = null
+  if (!itemB) {
+    const partyHitB = findFollowerPackIngredient(ingBLabel, schematic.ingredientB, pulledFromA ? itemA.id : undefined)
+    if (partyHitB) {
+      itemB = partyHitB.item
+      pulledFromB = partyHitB.companionName
+    }
+  }
   if (!itemB) {
     const msg = `Missing ingredient: ${ingBLabel} (for ${schematic.name})`
     b.pushLog(msg)
@@ -2512,8 +2550,21 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
     }
   }
 
-  b.consumeHeroInventoryUnit(itemA.id, 1)
-  b.consumeHeroInventoryUnit(itemB.id, 1)
+  const consumeFromCompanionPack = (compName: string, targetId: string) => {
+    const gear = b.ensureCompanionGearInitialized(compName)
+    const idx = gear.pack.findIndex(r => r.id === targetId)
+    if (idx >= 0) {
+      const cur = gear.pack[idx]!
+      if ((cur.quantity ?? 1) > 1) gear.pack[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
+      else gear.pack.splice(idx, 1)
+    }
+  }
+
+  if (pulledFromA) consumeFromCompanionPack(pulledFromA, itemA.id)
+  else b.consumeHeroInventoryUnit(itemA.id, 1)
+
+  if (pulledFromB) consumeFromCompanionPack(pulledFromB, itemB.id)
+  else b.consumeHeroInventoryUnit(itemB.id, 1)
 
   const outOamod = resolveOamodItemCombatStats(b, { label: schematic.name })
   const outProtoId = outOamod?.prototypeId
@@ -2531,7 +2582,13 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
             )
           ? 'Food'
           : 'Generic'
-  const outputQty = resolveSchematicOutputQuantity(b.archiveSchematics, schematic.name, schematic.outputQuantity)
+  const baseOutputQty = resolveSchematicOutputQuantity(b.archiveSchematics, schematic.name, schematic.outputQuantity)
+  const outputQty = computeEnhancedCraftedBatchQuantity(
+    baseOutputQty,
+    `${schematic.id} ${schematic.name}`,
+    b.controller.viewModel.aptitude,
+    b.controller.viewModel.snapshot?.hostRules?.ruleset,
+  )
   const outId = `crafted:${schematic.id}`
   const existingOut = b.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
   if (existingOut) {

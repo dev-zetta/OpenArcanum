@@ -45,6 +45,7 @@ import {
   evaluatePvpDirectAttack,
   sanitizeMultiplayerHostRules,
 } from '../../../shared/character/MultiplayerPvpRules'
+import { computeEnhancedCraftedBatchQuantity } from '../../../shared/combat/EnhancedGameplayRules'
 import {
   computeActorCarriedWeight,
   resolveActorMaxCarryWeight,
@@ -1065,11 +1066,17 @@ export function executeCombatWorldCommand(
         inventoryItemIds: inventoryIds,
         manualBonuses,
       })
+      const scaledQuantity = computeEnhancedCraftedBatchQuantity(
+        crafted.outputQuantity,
+        `${schematicId} ${crafted.outputItemId}`,
+        actor.aptitude,
+        rt._hostRules.ruleset,
+      )
       actor.inventory.push({
         id: `crafted-${crafted.outputItemId}-${rt._rollCounter++}`,
         name: crafted.outputItemId,
         category: 'tech',
-        quantity: crafted.outputQuantity,
+        quantity: scaledQuantity,
         condition: 100,
         maxCondition: 100,
         weight: 10,
@@ -1084,7 +1091,7 @@ export function executeCombatWorldCommand(
           kind: 'craft-beta-schematic',
           schematicId,
           outputItemId: crafted.outputItemId,
-          quantity: crafted.outputQuantity,
+          quantity: scaledQuantity,
           snapshot: rt.snapshotFor(ctx.actorId, ctx.mapId),
         },
         audioCues: [
@@ -1538,7 +1545,7 @@ export function executeCombatWorldCommand(
         rt._touched = true
         return {
           ok: true,
-          mutated: false,
+          mutated: true,
           result: {
             kind: 'overland-travel',
             submapTransition: true,
@@ -2411,6 +2418,8 @@ export function executeCombatWorldCommand(
           message: 'Only the multiplayer host can change server host rules.',
         }
       }
+      const rawRuleset =
+        raw.ruleset && typeof raw.ruleset === 'object' ? (raw.ruleset as Record<string, unknown>) : undefined
       rt._hostRules = sanitizeMultiplayerHostRules(rt._hostRules, {
         gameType:
           raw.gameType === 'cooperative' || raw.gameType === 'free-for-all' || raw.gameType === 'roleplay'
@@ -2422,6 +2431,13 @@ export function executeCombatWorldCommand(
         minLevel: typeof raw.minLevel === 'number' ? raw.minLevel : undefined,
         maxLevel: typeof raw.maxLevel === 'number' ? raw.maxLevel : undefined,
         maxPlayers: typeof raw.maxPlayers === 'number' ? raw.maxPlayers : undefined,
+        rulesPreset:
+          raw.rulesPreset === 'enhanced' ||
+          raw.rulesPreset === 'vanilla-1074' ||
+          raw.rulesPreset === 'persistent-world'
+            ? raw.rulesPreset
+            : undefined,
+        ...(rawRuleset ? { ruleset: rawRuleset as Partial<NonNullable<typeof rt._hostRules.ruleset>> } : {}),
       })
       if (rt._hostRules.realtimeOnly && ctx.activePlayerIds.length > 1) {
         rt._combatScheduler.setMode('real-time')

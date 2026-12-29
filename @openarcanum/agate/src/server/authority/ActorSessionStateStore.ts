@@ -83,6 +83,7 @@ export interface ActorSessionRecord {
   bonusMaxFatigue?: number
   baselineAttributes?: Record<string, number>
   baselineSkills?: Record<string, number>
+  respecCount?: number
 }
 
 export interface ActorSessionStoreCheckpoint {

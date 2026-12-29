@@ -39,6 +39,7 @@ import Component, { setComponentTemplate } from '@ember/component'
 import { service } from '@ember/service'
 import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
+import config from 'open-arcanum/config/environment'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
 import {
   AUTHORITY_PROTOCOL_VERSION,
@@ -570,6 +571,11 @@ class GameRender extends Component {
   }
   @computed('mainMenuView') get isMainMenuCredits() {
     return this.mainMenuView === 'credits'
+  }
+  get appVersionLabel() {
+    const raw = (config.APP as { version?: unknown } | undefined)?.version
+    const ver = typeof raw === 'string' && raw.trim() ? raw.trim() : '1.1.0'
+    return `v${ver}`
   }
   @computed('heroPortrait') get heroPortraitBigUrl() {
     return `asset://gui/portraits/${this.heroPortrait}_b.png`

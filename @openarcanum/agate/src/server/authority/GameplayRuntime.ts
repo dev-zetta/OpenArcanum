@@ -6,6 +6,15 @@ import {
   sanitizeMultiplayerHostRules,
   type MultiplayerHostRules,
 } from '../../shared/character/MultiplayerPvpRules'
+import {
+  SpatialCombatBubbleLedger,
+  pruneAndAppendTacticalPing,
+  type ClockworkVendorRecord,
+  type DmBroadcastSnapshot,
+  type DungeonInstanceResetRecord,
+  type RegionalPolarityRecord,
+  type TacticalGroundPing,
+} from '../../shared/network/PersistentWorldSystems'
 import { PlayerTradeLedger } from '../../shared/character/PlayerTradeSession'
 import {
   AUTHORITY_PROTOCOL_VERSION,
@@ -190,6 +199,15 @@ export const BETA_COMMAND_TYPES = Object.freeze([
   'command-summoned-ally',
   'evaluate-companion-ai-turn',
   'evaluate-faction-standing',
+  'configure-follower-gambits',
+  'respec-character',
+  'martial-maneuver',
+  'combat-bubble',
+  'tactical-ping',
+  'coop-specialist-assist',
+  'clockwork-vendor',
+  'shift-regional-polarity',
+  'dm-command',
   'ranged-attack',
   'repair-item',
   'heal-target',
@@ -347,6 +365,8 @@ export interface GameplayCheckpoint {
   }
   /** Optional extended RPG campaign state (weather, bounties, blessings, rumors, hexed items, traps, etc.). */
   readonly extended?: BetaExtendedCampaignCheckpoint
+  /** Optional authoritative campaign & server ruleset policy (`enhanced` | `vanilla-1074` | `persistent-world`). */
+  readonly hostRules?: MultiplayerHostRules
 }
 
 /** Initial unspent Character Points of a fresh level-one original character. */
@@ -524,6 +544,13 @@ export default class GameplayRuntime {
       shopPriceMultiplier: number
     }>
   >()
+  readonly _combatBubbles = new SpatialCombatBubbleLedger()
+  _tacticalPings: TacticalGroundPing[] = []
+  readonly _clockworkVendors = new Map<string, ClockworkVendorRecord>()
+  readonly _regionalPolarities = new Map<string, RegionalPolarityRecord>()
+  readonly _dungeonResets = new Map<string, DungeonInstanceResetRecord>()
+  readonly _dmShroudActors = new Set<string>()
+  _dmBroadcast: DmBroadcastSnapshot | null = null
   _activeEncounter: BetaOverlandEncounterSnapshot | null = null
   readonly _dialogueSessions = new Map<
     string,
@@ -1206,6 +1233,12 @@ export default class GameplayRuntime {
     return out
   }
 
+  private static _frozenFastTravelRoutes: BetaFastTravelSnapshot['routes'] | null = null
+  private readonly _overlandLocsCache = new Map<
+    string,
+    { readonly key: string; readonly list: GameplaySnapshot['overland']['availableLocations'] }
+  >()
+
   snapshotFor(actorId: string, mapId: string, partyActors?: readonly BetaRemoteActorPresence[]): GameplaySnapshot {
     const actorRecord = this.actorStates.ensureActor(actorId)
     this._syncActorFromRecords(actorRecord)
@@ -1242,8 +1275,8 @@ export default class GameplayRuntime {
       break
     }
 
-    const fastTravel: BetaFastTravelSnapshot = Object.freeze({
-      routes: Object.freeze(
+    if (!GameplayRuntime._frozenFastTravelRoutes) {
+      GameplayRuntime._frozenFastTravelRoutes = Object.freeze(
         ARCANUM_FAST_TRAVEL_ROUTES.map(r =>
           Object.freeze({
             id: r.routeId,
@@ -1255,7 +1288,10 @@ export default class GameplayRuntime {
             travelHours: r.travelHours,
           }),
         ),
-      ),
+      )
+    }
+    const fastTravel: BetaFastTravelSnapshot = Object.freeze({
+      routes: GameplayRuntime._frozenFastTravelRoutes,
       activeEncounter: this._activeEncounter,
     })
     const worldNpcs: readonly BetaNpcPresenceSnapshot[] = Object.freeze(
@@ -1298,22 +1334,33 @@ export default class GameplayRuntime {
         restPending: this._pendingRestProposalId !== null,
         restReadyActorIds: Object.freeze([...this._pendingRestReadyActors]),
       }),
-      overland: Object.freeze({
-        currentLocationId: this._currentOverlandId,
-        discoveredLocationIds: Object.freeze([...discoveredSet]),
-        availableLocations: Object.freeze(
-          ARCANUM_OVERLAND_LOCATIONS.map(loc =>
-            Object.freeze({
-              id: loc.id,
-              name: loc.name,
-              x: loc.x,
-              y: loc.y,
-              terrain: loc.terrain,
-              discovered: discoveredSet.has(loc.id),
-            }),
-          ),
-        ),
-      }),
+      overland: (() => {
+        const discKey = actorRecord.discoveredLocations.join(',')
+        let cachedLocs = this._overlandLocsCache.get(actorId)
+        if (!cachedLocs || cachedLocs.key !== discKey) {
+          cachedLocs = {
+            key: discKey,
+            list: Object.freeze(
+              ARCANUM_OVERLAND_LOCATIONS.map(loc =>
+                Object.freeze({
+                  id: loc.id,
+                  name: loc.name,
+                  x: loc.x,
+                  y: loc.y,
+                  terrain: loc.terrain,
+                  discovered: discoveredSet.has(loc.id),
+                }),
+              ),
+            ),
+          }
+          this._overlandLocsCache.set(actorId, cachedLocs)
+        }
+        return Object.freeze({
+          currentLocationId: this._currentOverlandId,
+          discoveredLocationIds: Object.freeze([...discoveredSet]),
+          availableLocations: cachedLocs.list,
+        })
+      })(),
       visibleTraps: Object.freeze(
         visibleTraps.map(t =>
           Object.freeze({
@@ -1333,7 +1380,30 @@ export default class GameplayRuntime {
       epilogue: this._epilogue,
       fastTravel,
       worldNpcs,
-      ...(partyActors ? { partyActors: Object.freeze(partyActors.map(p => Object.freeze({ ...p }))) } : {}),
+      ...(partyActors
+        ? {
+            partyActors: Object.isFrozen(partyActors)
+              ? partyActors
+              : Object.freeze(partyActors.map(p => (Object.isFrozen(p) ? p : Object.freeze({ ...p })))),
+          }
+        : {}),
+      ...(this._combatBubbles.listForMap(mapId).length > 0
+        ? { combatBubbles: this._combatBubbles.listForMap(mapId) }
+        : {}),
+      ...(this._tacticalPings.length > 0
+        ? { tacticalPings: Object.freeze(this._tacticalPings.filter(p => p.mapId === mapId)) }
+        : {}),
+      ...(this._clockworkVendors.size > 0
+        ? { clockworkVendors: Object.freeze([...this._clockworkVendors.values()]) }
+        : {}),
+      ...(this._regionalPolarities.size > 0
+        ? { regionalPolarities: Object.freeze([...this._regionalPolarities.values()]) }
+        : {}),
+      ...(this._dungeonResets.size > 0
+        ? { dungeonResets: Object.freeze([...this._dungeonResets.values()]) }
+        : {}),
+      ...(this._dmBroadcast ? { dmBroadcast: this._dmBroadcast } : {}),
+      ...(this._dmShroudActors.has(actorId) ? { dmShroudActive: true } : {}),
     })
   }
 
@@ -1359,13 +1429,32 @@ export default class GameplayRuntime {
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
         factionStandings: this._factionStandings,
+        clockworkVendors: this._clockworkVendors,
+        regionalPolarities: this._regionalPolarities,
+        dungeonResets: this._dungeonResets,
       }
+      this._tacticalPings = pruneAndAppendTacticalPing(this._tacticalPings, ctx.nowMs)
       const lootState = { coopLootTurnIndex: this._coopLootTurnIndex }
       const extendedOutcome = executeExtendedRpgCommand(type, raw, ctx, actor, {
         maps: extendedMaps,
         actorAlignments: this._actorAlignments,
         npcReactions: this._npcReactions,
         partyFollowers: this._partyFollowers,
+        ruleset: this._hostRules.ruleset,
+        mmo: {
+          combatBubbles: this._combatBubbles,
+          getTacticalPings: () => this._tacticalPings,
+          setTacticalPings: next => {
+            this._tacticalPings = next
+          },
+          dmShroudActors: this._dmShroudActors,
+          getDmBroadcast: () => this._dmBroadcast,
+          setDmBroadcast: next => {
+            this._dmBroadcast = next
+          },
+          worldClockDay: () => this._worldClock.now().day,
+          lookupActor: id => this.actorStates.ensureActor(id),
+        },
         state: lootState,
         nextRollCounter: () => this._rollCounter++,
         markTouched: () => {
@@ -1437,7 +1526,11 @@ export default class GameplayRuntime {
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
         factionStandings: this._factionStandings,
+        clockworkVendors: this._clockworkVendors,
+        regionalPolarities: this._regionalPolarities,
+        dungeonResets: this._dungeonResets,
       }),
+      hostRules: this._hostRules,
     }
   }
 
@@ -1533,6 +1626,9 @@ export default class GameplayRuntime {
       for (const npc of raw.npcs) this._npcAi.registerNpc(npc)
     }
     this._activeEncounter = raw.activeEncounter ?? null
+    if (raw.hostRules && typeof raw.hostRules === 'object') {
+      this._hostRules = sanitizeMultiplayerHostRules(DEFAULT_MULTIPLAYER_HOST_RULES, raw.hostRules)
+    }
     this._touched = typeof raw.touched === 'boolean' ? raw.touched : true
     const rawScriptState = (raw as {
       scriptState?: {
@@ -1590,6 +1686,9 @@ export default class GameplayRuntime {
         summonedAllies: this._summonedAllies,
         companionAiStates: this._companionAiStates,
         factionStandings: this._factionStandings,
+        clockworkVendors: this._clockworkVendors,
+        regionalPolarities: this._regionalPolarities,
+        dungeonResets: this._dungeonResets,
       },
       raw.extended,
     )

@@ -304,6 +304,8 @@ class Manager {
    *
    * @param widget
    */
+  private readonly widgetLookupCache = new Map<string, GuiWidget>()
+
   addWidget(widget: GuiWidget) {
     const id =
       (typeof widget.getId === 'function' ? widget.getId() : '') ||
@@ -313,6 +315,7 @@ class Manager {
     if (!id) return
     console.debug(`Adding widget ${id}`)
     this.widgets.set(id, widget)
+    this.widgetLookupCache.clear()
   }
 
   /**
@@ -323,10 +326,23 @@ class Manager {
    */
   findWidget(id: string, children: Map<string, GuiWidget> | null = null): GuiWidget | null {
     if (!id) return null
+    if (children === null) {
+      const cached = this.widgetLookupCache.get(id)
+      if (cached !== undefined) {
+        const state = cached as unknown as { isDestroyed?: boolean; isDestroying?: boolean }
+        if (!state.isDestroyed && !state.isDestroying) {
+          return cached
+        }
+        this.widgetLookupCache.delete(id)
+      }
+    }
     const map = children ?? this.widgets
 
     const exact = map.get(id)
-    if (exact) return exact
+    if (exact) {
+      if (children === null) this.widgetLookupCache.set(id, exact)
+      return exact
+    }
 
     if (id.includes('.')) {
       const parts = id.split('.')
@@ -336,14 +352,23 @@ class Manager {
         const part = parts[i]!
         current = current.children?.get(part) ?? (current.children ? this.findWidget(part, current.children) : null)
       }
-      if (current) return current
+      if (current) {
+        if (children === null) this.widgetLookupCache.set(id, current)
+        return current
+      }
     }
 
     for (const [, value] of map) {
-      if (value.widget?.id === id || value.widget?.name === id) return value
+      if (value.widget?.id === id || value.widget?.name === id) {
+        if (children === null) this.widgetLookupCache.set(id, value)
+        return value
+      }
       if (!value.children) continue
       const nested = this.findWidget(id, value.children)
-      if (nested) return nested
+      if (nested) {
+        if (children === null) this.widgetLookupCache.set(id, nested)
+        return nested
+      }
     }
 
     return null
