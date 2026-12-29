@@ -380,10 +380,17 @@ export function getUnifiedInventoryItems(b: AuthoritativeGuiBridge): ItemRow[] {
   const shopDone = snap?.actor.startingShopCompleted === true
   const baseRows: ItemRow[] =
     native.length > 0
-      ? native.map(it => ({
-          ...it,
-          label: b.enrichItemLabel(it.label, it.prototypeId, it.id),
-        }))
+      ? native
+          .map(it => {
+            const consumed = b.consumedShopQuantities.get(it.id) ?? 0
+            const rem = (it.quantity ?? 1) - consumed
+            return {
+              ...it,
+              quantity: rem,
+              label: b.enrichItemLabel(it.label, it.prototypeId, it.id),
+            }
+          })
+          .filter(it => (it.quantity ?? 1) > 0)
       : snapItems
           .filter(it => !it.id.startsWith('crafted-crafted:') && !it.id.startsWith('shop-start:'))
           .filter(it => !(shopDone && (it.id === 'starter-dagger-0' || it.id === 'starter-salve-0')))

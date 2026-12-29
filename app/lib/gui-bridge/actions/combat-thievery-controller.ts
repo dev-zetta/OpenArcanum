@@ -1967,7 +1967,10 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
         allowOverreach: false,
       })) as { shotsFired?: number; damage?: number; fateUsed?: boolean } | null
       const spent =
-        neededAmmoKind === 'bullet' || neededAmmoKind === 'arrow'
+        neededAmmoKind === 'bullet' ||
+        neededAmmoKind === 'arrow' ||
+        neededAmmoKind === 'charge' ||
+        neededAmmoKind === 'fuel'
           ? b.consumeInventoryAmmo(neededAmmoKind)
           : { remaining: Math.max(0, avail - 1) }
       ammoRemaining = spent.remaining

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { resolveOamodEntityCombatRecord } from '../data/archive-prototype-catalog'
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
+
+function computeMaxFollowersForCharisma(charisma: number, hasExpertPersuasion: boolean): number {
+  const base = Math.max(0, Math.floor(Math.max(1, charisma) / 4))
+  return Math.min(6, base + (hasExpertPersuasion ? 1 : 0))
+}
 import type { BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { ItemRow, MerchantState } from '../../../types/runtime'
 import { TROIKA_SKILL_BY_INDEX } from '../data/hud-constants'
@@ -61,7 +67,87 @@ export function syncActiveRetailDialogueVoice(b: AuthoritativeGuiBridge): void {
   }
 }
 
-export function openRetailBarter(b: AuthoritativeGuiBridge, 
+async function hydrateOffMapShopContainer(
+  b: AuthoritativeGuiBridge,
+  subInvPath: string,
+  npcName: string,
+): Promise<void> {
+  if (typeof fetch !== 'function') return
+  const cleanPath = subInvPath.replace(/^asset:\/\//i, '').replace(/^\/+/, '')
+  try {
+    const resp = await fetch(`asset://${cleanPath}`)
+    if (!resp.ok) return
+    const doc = (await resp.json()) as {
+      Container?: { inventorySource?: number; inventory?: readonly { id: string; slot?: number }[] }
+      container?: { inventorySource?: number; inventory?: readonly { id: string; slot?: number }[] }
+    }
+    const cont = doc.Container ?? doc.container
+    if (!cont) return
+    const childSpecs = cont.inventory ?? []
+    const fetchedItems: ItemRow[] = []
+    let fetchedGold = 0
+    const protos = (
+      b.client as unknown as {
+        world?: {
+          entityManager?: {
+            prototypes?: Map<string, { readonly base?: { readonly type?: string }; readonly ammo?: { readonly quantity?: number } }>
+          }
+        }
+      }
+    ).world?.entityManager?.prototypes
+    await Promise.all(
+      childSpecs.slice(0, 64).map(async entry => {
+        try {
+          const itemPath = entry.id.replace(/^asset:\/\//i, '').replace(/^\/+/, '')
+          const itemResp = await fetch(`asset://${itemPath}`)
+          if (!itemResp.ok) return
+          const itemDoc = (await itemResp.json()) as {
+            Base?: { type?: string; prototype?: number }
+            Gold?: { quantity?: number }
+            Ammo?: { quantity?: number }
+          }
+          const bType = itemDoc.Base?.type ?? 'Generic'
+          const pid = itemDoc.Base?.prototype
+          if (bType === 'Gold') {
+            fetchedGold += Math.max(0, itemDoc.Gold?.quantity ?? 0)
+            return
+          }
+          const protoRec = pid !== undefined ? protos?.get(String(pid)) : undefined
+          const qty = bType === 'Ammo' ? (itemDoc.Ammo?.quantity ?? protoRec?.ammo?.quantity ?? 20) : 1
+          fetchedItems.push({
+            id: entry.id,
+            label: b.enrichItemLabel(bType, pid, entry.id),
+            quantity: qty,
+            type: bType,
+            ...(pid !== undefined ? { prototypeId: pid } : {}),
+          })
+        } catch {}
+      }),
+    )
+    let nextItems = fetchedItems
+    if (nextItems.length === 0 && (cont.inventorySource ?? 0) > 0) {
+      b.retailLootInventories.delete(cleanPath)
+      const built = b.buildRetailEntityLoot(doc, cleanPath)
+      const gRows = built.filter(i => i.type === 'Gold' || /gold coin/i.test(i.label))
+      if (gRows.length > 0) fetchedGold = Math.max(fetchedGold, gRows.reduce((s, r) => s + (r.quantity ?? 1), 0))
+      nextItems = built.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+    }
+    if (nextItems.length > 0) {
+      b.retailLootInventories.set(cleanPath, [...nextItems])
+      if (b.activeRetailMerchant && b.activeRetailMerchant.npcName === npcName) {
+        b.activeRetailMerchant.items = [...nextItems]
+        if (fetchedGold > 0) {
+          b.activeRetailMerchant.merchantGold = Math.max(b.activeRetailMerchant.merchantGold, fetchedGold)
+        }
+        b.syncRetailMerchantState()
+        b.scheduleSync(0)
+      }
+    }
+  } catch {}
+}
+
+export function openRetailBarter(
+  b: AuthoritativeGuiBridge,
   npcName: string,
   npcSourceId = '',
   npcNameIndex?: number | null,
@@ -89,40 +175,77 @@ export function openRetailBarter(b: AuthoritativeGuiBridge,
   }
   const entities = clientAny.world?.entityManager?.entities
   let shopContainer: Record<string, unknown> | null = null
+  let matchedNpc: Record<string, unknown> | null = null
   let npcLoc: readonly [number, number] | null = null
+  let resolvedNameIndex = typeof npcNameIndex === 'number' && npcNameIndex > 0 ? npcNameIndex : null
+  let substituteInvId: string | null = null
+
   if (entities && typeof entities.values === 'function') {
-    if (npcSourceId) {
+    const targetLower = npcName.trim().toLowerCase()
+    const heroTile = getHeroTile(b)
+    let bestNpcDist = Infinity
+    for (const ent of entities.values()) {
+      const rec = ent as Record<string, unknown>
+      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+      const base = rec.base as { type?: string; nameIndex?: number; location?: { x?: number; y?: number } } | undefined
+      if (base?.type !== 'Npc') continue
+      const sp = String(rec.sourcePath ?? rec.id ?? '')
+      const exactId = Boolean(npcSourceId) && (sp === npcSourceId || sp.includes(npcSourceId))
+      const nameMatch = !exactId && targetLower.length > 0 && b.resolveEntityDisplayName(rec).toLowerCase() === targetLower
+      if (!exactId && !nameMatch) continue
+      const d = base.location ? Math.hypot((base.location.x ?? 0) - heroTile[0], (base.location.y ?? 0) - heroTile[1]) : 0
+      if (exactId || d < bestNpcDist) {
+        bestNpcDist = exactId ? -1 : d
+        matchedNpc = rec
+        if (base.location) npcLoc = [base.location.x ?? 0, base.location.y ?? 0]
+        if (!resolvedNameIndex && typeof base.nameIndex === 'number' && base.nameIndex > 0) {
+          resolvedNameIndex = base.nameIndex
+        }
+        const npcComp = (rec.npc ?? (rec as { Npc?: unknown }).Npc) as { substituteInventoryId?: string | null } | undefined
+        if (npcComp?.substituteInventoryId) {
+          substituteInvId = npcComp.substituteInventoryId
+        }
+        if (exactId) break
+      }
+    }
+
+    if (substituteInvId) {
+      const cleanSub = substituteInvId.replace(/^asset:\/\//i, '').replace(/^\/+/, '')
       for (const ent of entities.values()) {
-        const r = ent as { sourcePath?: string; id?: string; base?: { location?: { x?: number; y?: number } } }
-        if (r.sourcePath === npcSourceId || r.id === npcSourceId) {
-          if (r.base?.location) npcLoc = [r.base.location.x ?? 0, r.base.location.y ?? 0]
+        const rec = ent as Record<string, unknown>
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        if (sp === cleanSub || sp.endsWith(cleanSub)) {
+          shopContainer = rec
           break
         }
       }
     }
-    let bestDist = Infinity
-    let bestNotifyScore = -1
-    for (const ent of entities.values()) {
-      const rec = ent as Record<string, unknown>
-      if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
-      const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
-      const cont = rec.container as
-        | { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] }
-        | undefined
-      if (!base || base.type !== 'Container' || !cont) continue
-      if (typeof npcNameIndex === 'number' && npcNameIndex > 0 && cont.notifyNpc === npcNameIndex) {
-        const score = ((cont.inventorySource ?? 0) > 0 ? 1000 : 0) + (cont.inventory?.length ?? 0)
-        if (score > bestNotifyScore) {
-          bestNotifyScore = score
-          shopContainer = rec
+
+    if (!shopContainer) {
+      let bestDist = Infinity
+      let bestNotifyScore = -1
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as { type?: string; location?: { x?: number; y?: number } } | undefined
+        const cont = rec.container as
+          | { notifyNpc?: number; inventorySource?: number; inventory?: readonly unknown[] }
+          | undefined
+        if (!base || base.type !== 'Container' || !cont) continue
+        if (typeof resolvedNameIndex === 'number' && resolvedNameIndex > 0 && cont.notifyNpc === resolvedNameIndex) {
+          const score = ((cont.inventorySource ?? 0) > 0 ? 10000 : 0) + (cont.inventory?.length ?? 0)
+          if (score > bestNotifyScore) {
+            bestNotifyScore = score
+            shopContainer = rec
+          }
+          continue
         }
-        continue
-      }
-      if (bestNotifyScore < 0 && npcLoc && ((cont.inventorySource ?? 0) > 0 || (cont.inventory?.length ?? 0) >= 4)) {
-        const d = Math.hypot((base.location?.x ?? 0) - npcLoc[0], (base.location?.y ?? 0) - npcLoc[1])
-        if (d <= 16 && d < bestDist) {
-          bestDist = d
-          shopContainer = rec
+        if (bestNotifyScore < 0 && npcLoc && ((cont.inventorySource ?? 0) > 0 || (cont.inventory?.length ?? 0) >= 4)) {
+          const d = Math.hypot((base.location?.x ?? 0) - npcLoc[0], (base.location?.y ?? 0) - npcLoc[1])
+          if (d <= 20 && d < bestDist) {
+            bestDist = d
+            shopContainer = rec
+          }
         }
       }
     }
@@ -131,17 +254,41 @@ export function openRetailBarter(b: AuthoritativeGuiBridge,
   let stockItems: ItemRow[] = []
   let merchantGold = 650
   let containerSourceId: string | null = null
+
+  if (substituteInvId && !shopContainer) {
+    const cleanSub = substituteInvId.replace(/^asset:\/\//i, '').replace(/^\/+/, '')
+    containerSourceId = cleanSub
+    const cachedSub = b.retailLootInventories.get(cleanSub)
+    if (cachedSub && cachedSub.length > 0) {
+      stockItems = cachedSub.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+    } else {
+      void hydrateOffMapShopContainer(b, cleanSub, npcName)
+    }
+  }
+
   if (shopContainer) {
     containerSourceId = String(shopContainer.sourcePath ?? shopContainer.id ?? '')
     const built = b.buildRetailEntityLoot(shopContainer, containerSourceId)
     const goldRows = built.filter(i => i.type === 'Gold' || /gold coin/i.test(i.label))
+    const invSrc = (shopContainer.container as { inventorySource?: number } | undefined)?.inventorySource ?? 0
+    const recipeGold = invSrc > 0 ? b.retailInvenSources[String(invSrc)]?.gold : undefined
     if (goldRows.length > 0) {
       merchantGold = Math.max(
         250,
         goldRows.reduce((s, r) => s + (r.quantity ?? 1), 0),
       )
+    } else if (recipeGold && (recipeGold[0] > 0 || recipeGold[1] > 0)) {
+      merchantGold = Math.max(250, Math.round((recipeGold[0] + recipeGold[1]) / 2))
     }
     stockItems = built.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+  } else if (stockItems.length === 0 && matchedNpc) {
+    const npcSourceKey = String(matchedNpc.sourcePath ?? matchedNpc.id ?? `npc:${npcName}`)
+    const builtFromNpc = b.buildRetailEntityLoot(matchedNpc, `${npcSourceKey}:barter`)
+    const nonGold = builtFromNpc.filter(i => i.type !== 'Gold' && !/gold coin/i.test(i.label))
+    if (nonGold.length > 0) {
+      containerSourceId = `${npcSourceKey}:barter`
+      stockItems = nonGold
+    }
   }
   if (
     (npcSourceId.includes('73A3B338') || /razzia|fence|magick|shop|merchant/i.test(npcName)) &&
@@ -180,8 +327,12 @@ export function syncRetailMerchantState(b: AuthoritativeGuiBridge): void {
   const wearingFormal = b
     .getUnifiedInventoryItems()
     .some(it => Boolean(it.equippedSlot) && /smoking jacket|fine suit|elegant dress|fancy dress/i.test(it.label))
+  const savedReact = b.npcReactions.get(rm.npcSourceId || rm.npcName)
   const reactionInfo = computeOracleNpcReaction({
-    baseReaction: b.activeRetailDialogue?.npcName === rm.npcName ? b.activeRetailDialogue.reaction : 50,
+    baseReaction:
+      b.activeRetailDialogue?.npcName === rm.npcName
+        ? b.activeRetailDialogue.reaction
+        : (savedReact ?? 50),
     beauty: snap?.actor.attributes.beauty ?? 8,
     wearingFormalAttire: wearingFormal,
     pcAlignment: b.pcAlignment,
@@ -199,16 +350,17 @@ export function syncRetailMerchantState(b: AuthoritativeGuiBridge): void {
     itemId: it.id,
     label: it.label,
     quantity: it.quantity ?? 1,
-    price: Math.max(5, Math.round(b.estimateRetailItemBasePrice(it) * buyMult)),
+    price: Math.max(2, Math.round(Math.max(2, b.estimateRetailItemBasePrice(it)) * buyMult)),
   }))
-  const sellOffers = b.getUnifiedInventoryItems()
-    .filter(it => !it.equippedSlot)
+  const sellOffers = b
+    .getUnifiedInventoryItems()
+    .filter(it => !it.equippedSlot && it.id !== '__pc_gold__' && b.estimateRetailItemBasePrice(it) > 0)
     .map(it => ({
       offerId: `sell:${it.id}`,
       itemId: it.id,
       label: it.label,
       quantity: 1,
-      price: Math.max(2, Math.round(b.estimateRetailItemBasePrice(it) * sellMult)),
+      price: Math.max(1, Math.round(b.estimateRetailItemBasePrice(it) * sellMult)),
     }))
   b.latestMerchant = {
     kind: 'merchant',
@@ -305,6 +457,13 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
     ? inv.find(i => i.id === q || i.id.toLowerCase().includes(qLower) || i.label.toLowerCase().includes(qLower))
     : inv[0]
   if (!sellItem) return { ok: false, action: 'sell', error: `No unequipped inventory item matched "${queryOrId}"` }
+  const sellBaseWorth = b.estimateRetailItemBasePrice(sellItem)
+  if (sellBaseWorth <= 0 && !haggleEval.merchantAcceptsAnyItem) {
+    const msg = `${rm.npcName} has no interest in buying ${sellItem.label}.`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, action: 'sell', error: msg }
+  }
   const sellDur = b.getItemDurability(sellItem)
   if (sellDur && sellDur.condition <= 0 && !haggleEval.merchantAcceptsAnyItem) {
     const msg = `${rm.npcName} refuses to buy broken equipment (${sellItem.label}) without Master Haggle!`
@@ -315,18 +474,13 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
   const sellOffer = (b.latestMerchant?.sellOffers ?? []).find(o => o.itemId === sellItem.id)
   const price = Math.min(
     rm.merchantGold,
-    sellOffer?.price ?? Math.max(2, Math.round(b.estimateRetailItemBasePrice(sellItem) * 0.5)),
+    sellOffer?.price ?? Math.max(1, Math.round(Math.max(1, sellBaseWorth) * 0.5)),
   )
   if (price <= 0) return { ok: false, action: 'sell', error: `${rm.npcName} has no gold left` }
   await b.dispatchGameplay('adjust-gold', { delta: price })
   rm.merchantGold = Math.max(0, rm.merchantGold - price)
-  const lootedIdx = b.lootedRetailItems.findIndex(i => i.id === sellItem.id)
-  if (lootedIdx >= 0) {
-    const cur = b.lootedRetailItems[lootedIdx]!
-    if ((cur.quantity ?? 1) > 1) b.lootedRetailItems[lootedIdx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
-    else b.lootedRetailItems.splice(lootedIdx, 1)
-  }
-  rm.items.push({ ...sellItem, quantity: 1 })
+  b.consumeHeroInventoryUnit(sellItem.id, 1)
+  rm.items.push({ ...sellItem, quantity: 1, equippedSlot: undefined })
   b.syncRetailMerchantState()
   b.pushLog(`Sold ${sellItem.label} to ${rm.npcName} for ${price} gold.`)
   b.scheduleSync(0)
@@ -341,14 +495,33 @@ export async function barterRetailMerchant(b: AuthoritativeGuiBridge,
 }
 
 export function hasDialogueItem(b: AuthoritativeGuiBridge, protoOrNameId: number): boolean {
-  const items = b.getUnifiedInventoryItems()
-  for (const it of items) {
+  const protos = (
+    b.client as unknown as {
+      world?: {
+        entityManager?: {
+          prototypes?: Map<string, { readonly base?: { readonly nameIndex?: number; readonly descIndex?: number } }>
+        }
+      }
+    }
+  ).world?.entityManager?.prototypes
+  const allPartyItems: ItemRow[] = [...b.getUnifiedInventoryItems()]
+  for (const fname of b.recruitedNpcNames) {
+    const eq = b.companionEquippedSlots.get(fname)
+    if (eq) allPartyItems.push(...eq.values())
+    const pk = b.companionInventories.get(fname)
+    if (pk) allPartyItems.push(...pk)
+  }
+  for (const it of allPartyItems) {
     if (
       it.prototypeId === protoOrNameId ||
       it.prototypeId === protoOrNameId + 20 ||
       it.prototypeId === protoOrNameId - 20
     )
       return true
+    if (it.prototypeId !== undefined && protos) {
+      const p = protos.get(String(it.prototypeId))
+      if (p?.base?.nameIndex === protoOrNameId || p?.base?.descIndex === protoOrNameId) return true
+    }
     const l = it.label.toLowerCase()
     if (protoOrNameId === 2804 && (l.includes('ring') || it.id.includes('2804'))) return true
     if (protoOrNameId === 2806 && (l.includes('spectacle') || it.id.includes('2806'))) return true
@@ -505,20 +678,21 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       } else {
         dlg.reaction = Math.max(0, Math.min(100, n))
       }
+      b.npcReactions.set(dlg.npcSourceId || dlg.npcName, dlg.reaction)
       continue
     }
     const qu = /^qu\s*(\d+)\s+(\d+)$/i.exec(token)
     if (qu) {
       const qId = Number(qu[1])
       const qState = Number(qu[2])
-      const prev = b.retailQuestStates.get(qId) ?? 0
       const qRes = b.advanceRetailQuest(qId, qState, { giverReaction: dlg.reaction })
       if (qRes?.applied) {
         dlg.reaction = qRes.updatedGiverReaction
+        b.npcReactions.set(dlg.npcSourceId || dlg.npcName, dlg.reaction)
       }
       continue
     }
-    const ru = /^ru\s*(\d+)$/i.exec(token)
+    const ru = /^(?:ru|rq)\s*(\d+)$/i.exec(token)
     if (ru) {
       const rCode = ru[1]!
       const rNum = Number(rCode)
@@ -666,50 +840,111 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
           if (absId === 2005 && (i.id.includes('00696D0B') || l.includes('sword of mannox'))) return true
           return false
         })
-        if (idx >= 0) b.lootedRetailItems.splice(idx, 1)
+        if (idx >= 0) {
+          b.lootedRetailItems.splice(idx, 1)
+        } else {
+          const protos = (
+            b.client as unknown as {
+              world?: {
+                entityManager?: {
+                  prototypes?: Map<string, { readonly base?: { readonly nameIndex?: number; readonly descIndex?: number } }>
+                }
+              }
+            }
+          ).world?.entityManager?.prototypes
+          const unifiedMatch = b.getUnifiedInventoryItems().find(i => {
+            if (i.prototypeId === absId || i.prototypeId === absId + 20) return true
+            if (i.prototypeId !== undefined && protos) {
+              const p = protos.get(String(i.prototypeId))
+              if (p?.base?.nameIndex === absId || p?.base?.descIndex === absId) return true
+            }
+            return false
+          })
+          if (unifiedMatch) b.consumeHeroInventoryUnit(unifiedMatch.id, 1)
+        }
       }
       continue
     }
-    const jo = /^jo(?:\b|\d)/i.exec(token)
+    const jo = /^jo(?:\s*(\d+))?(?:\s+\d+)?\b/i.exec(token)
     if (jo) {
-      const joinName = dlg.dlgPath.includes('01324virgil')
+      const ignoreCap = jo[1] === '1'
+      const pLower = dlg.dlgPath.toLowerCase()
+      const joinName = pLower.includes('01324virgil')
         ? 'Virgil'
-        : dlg.dlgPath.includes('01644sogg')
+        : pLower.includes('01644sogg')
           ? 'Sogg Mead Mug'
-          : dlg.dlgPath.includes('01046magnus')
+          : pLower.includes('01046magnus')
             ? 'Magnus'
-            : dlg.dlgPath.includes('01074raven')
-              ? 'Raven'
-              : dlg.dlgPath.includes('01068king_loghaire')
-                ? 'Loghaire Thunder Stone'
-                : dlg.dlgPath.includes('01116arronax')
-                  ? 'Arronax'
-                  : dlg.dlgPath.includes('02886jayna')
-                    ? 'Jayna Stiles'
-                    : dlg.dlgPath.includes('01013dante')
-                      ? 'Dante'
-                      : dlg.dlgPath.includes('01677franklin')
-                        ? 'Franklin Payne'
-                        : dlg.dlgPath.includes('01358geoffrey')
-                          ? 'Geoffrey Tarrelond-Ashe'
-                          : dlg.dlgPath.includes('02911dog')
-                            ? 'Worthless Mutt'
-                            : dlg.dlgPath.includes('01661torian_kel')
-                              ? 'Torian Kel'
-                              : dlg.dlgPath.includes('01650vollinger')
-                                ? 'Vollinger'
-                                : dlg.dlgPath.includes('02834sebastian')
-                                  ? 'Sebastian'
-                                  : dlg.dlgPath.includes('01649zan')
-                                    ? "Z'an Al'urin"
-                                    : dlg.dlgPath.includes('01113gorgoth')
-                                      ? 'Gorgoth'
-                                      : dlg.dlgPath.includes('01114kraka')
-                                        ? 'Kraka-tur'
-                                        : dlg.dlgPath.includes('01115bane')
-                                          ? 'The Bane of Kree'
-                                          : dlg.npcName
-      if (!b.recruitedNpcNames.has(joinName)) {
+            : pLower.includes('01060chukka')
+              ? 'Chukka'
+              : pLower.includes('01511gar')
+                ? 'Gar'
+                : pLower.includes('01066thorvald')
+                  ? 'Thorvald Two Stones'
+                  : pLower.includes('01554jormund')
+                    ? 'Jormund'
+                    : pLower.includes('01637weldo')
+                      ? 'Weldo Rubin'
+                      : pLower.includes('01641tollo')
+                        ? 'Tollo Underhill'
+                        : pLower.includes('01465swyft')
+                          ? 'Swyft'
+                          : pLower.includes('01540murgo')
+                            ? 'Murgo'
+                            : pLower.includes('01501waromon')
+                              ? 'Waromon'
+                              : pLower.includes('01451perriman')
+                                ? 'Perriman Smythe'
+                                : pLower.includes('01500cindy')
+                                  ? 'Cindy'
+                                  : pLower.includes('01074raven')
+                                    ? 'Raven'
+                                    : pLower.includes('01068king_loghaire')
+                                      ? 'Loghaire Thunder Stone'
+                                      : pLower.includes('01116arronax')
+                                        ? 'Arronax'
+                                        : pLower.includes('02886jayna')
+                                          ? 'Jayna Stiles'
+                                          : pLower.includes('01013dante')
+                                            ? 'Dante'
+                                            : pLower.includes('01677franklin')
+                                              ? 'Franklin Payne'
+                                              : pLower.includes('01358geoffrey')
+                                                ? 'Geoffrey Tarrelond-Ashe'
+                                                : pLower.includes('02911dog')
+                                                  ? 'Worthless Mutt'
+                                                  : pLower.includes('01661torian_kel')
+                                                    ? 'Torian Kel'
+                                                    : pLower.includes('01650vollinger')
+                                                      ? 'Vollinger'
+                                                      : pLower.includes('02834sebastian')
+                                                        ? 'Sebastian'
+                                                        : pLower.includes('01649zan')
+                                                          ? "Z'an Al'urin"
+                                                          : pLower.includes('01113gorgoth')
+                                                            ? 'Gorgoth'
+                                                            : pLower.includes('01114kraka')
+                                                              ? 'Kraka-tur'
+                                                              : pLower.includes('01115bane')
+                                                                ? 'The Bane of Kree'
+                                                                : dlg.npcName
+      const isFreeSlot = ignoreCap || /worthless mutt|^dog$|dante|jormund|thorvald|murgo|swyft|cindy/i.test(joinName)
+      const heroCh = b.controller.viewModel.snapshot?.actor.attributes.charisma ?? 8
+      const persTrain = b.getEffectiveSkillState('persuasion').training
+      const maxFol = computeMaxFollowersForCharisma(heroCh, persTrain === 'expert' || persTrain === 'master')
+      const activeCount = [...b.recruitedNpcNames].filter(
+        n =>
+          n !== joinName &&
+          b.recruitedFollowerOrders.get(n) !== 'wait' &&
+          !/worthless mutt|^dog$/i.test(n),
+      ).length
+      if (!b.recruitedNpcNames.has(joinName) && !isFreeSlot && activeCount >= maxFol) {
+        b.lastDialogueJoinSucceeded = false
+        b.pushLog(
+          `${joinName} cannot join — party is at maximum follower capacity (${activeCount}/${maxFol}; raise Charisma or Persuasion Expert).`,
+        )
+      } else {
+        b.lastDialogueJoinSucceeded = true
         b.recruitedNpcNames.add(joinName)
         b.recruitedFollowerOrders.set(joinName, 'follow')
         b.bindRecruitedFollowerEntity(joinName)
@@ -726,6 +961,8 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
         ) {
           b.recruitedNpcNames.delete(n)
           b.recruitedFollowerOrders.delete(n)
+          b.recruitedFollowerEntities.delete(n)
+          if (b.inspectedCompanionName === n) b.inspectedCompanionName = null
           b.pushLog(`${n} has left your party.`)
         }
       }
@@ -738,20 +975,56 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
           n.toLowerCase().includes(dlg.npcName.toLowerCase())
         ) {
           b.recruitedFollowerOrders.set(n, 'wait')
+          b.pushLog(`${n} will wait here.`)
         }
       }
       continue
     }
     if (/^uw\b/i.test(token)) {
+      const heroCh = b.controller.viewModel.snapshot?.actor.attributes.charisma ?? 8
+      const persTrain = b.getEffectiveSkillState('persuasion').training
+      const maxFol = computeMaxFollowersForCharisma(heroCh, persTrain === 'expert' || persTrain === 'master')
+      const activeCount = [...b.recruitedNpcNames].filter(
+        n => b.recruitedFollowerOrders.get(n) !== 'wait' && !/worthless mutt|^dog$/i.test(n),
+      ).length
       for (const n of b.recruitedNpcNames) {
         if (
           dlg.npcName.toLowerCase().includes(n.toLowerCase()) ||
           n.toLowerCase().includes(dlg.npcName.toLowerCase())
         ) {
+          if (!/worthless mutt|^dog$/i.test(n) && activeCount >= maxFol) {
+            b.pushLog(`${n} cannot rejoin yet — party is at maximum follower capacity (${activeCount}/${maxFol}).`)
+          } else {
+            b.recruitedFollowerOrders.set(n, 'follow')
+          }
+        }
+      }
+      b.syncFollowerPositions()
+      continue
+    }
+    if (/^sc\b/i.test(token)) {
+      for (const n of b.recruitedNpcNames) {
+        if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
           b.recruitedFollowerOrders.set(n, 'follow')
         }
       }
       b.syncFollowerPositions()
+      continue
+    }
+    if (/^so\b/i.test(token)) {
+      for (const n of b.recruitedNpcNames) {
+        if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
+          b.recruitedFollowerOrders.set(n, 'back-off')
+        }
+      }
+      continue
+    }
+    if (/^ce\b/i.test(token)) {
+      const canon = b.resolveCanonicalCompanionName(dlg.npcName)
+      if (canon) {
+        b.inspectedCompanionName = canon
+        b.openWindow('character')
+      }
       continue
     }
     if (/^co\b/i.test(token)) {
@@ -806,14 +1079,17 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       }
       continue
     }
-    const rpEff = /^rp\s*(\d+)$/i.exec(token)
+    const rpEff = /^rp\s*(-?\d+)$/i.exec(token)
     if (rpEff) {
-      const repId = Number(rpEff[1])
-      if (Number.isFinite(repId)) {
-        b.dialogueGlobalFlags.set(3000 + repId, 1)
-        playWorldSfx(b, 'sfx:reputation', getHeroTile(b))
-        const repText = b.retailQuestLog.reputations[String(repId)]
-        if (repText) b.pushLog(`Earned Reputation: ${repText}`)
+      const rawRep = Number(rpEff[1])
+      const absRep = Math.abs(rawRep)
+      if (Number.isFinite(absRep)) {
+        b.dialogueGlobalFlags.set(3000 + absRep, rawRep < 0 ? 0 : 1)
+        if (rawRep >= 0) {
+          playWorldSfx(b, 'sfx:reputation', getHeroTile(b))
+          const repText = b.retailQuestLog.reputations[String(absRep)]
+          if (repText) b.pushLog(`Earned Reputation: ${repText}`)
+        }
       }
       continue
     }
@@ -836,6 +1112,8 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
         for (const dep of alShift.departedFollowers) {
           b.recruitedNpcNames.delete(dep)
           b.recruitedFollowerOrders.delete(dep)
+          b.recruitedFollowerEntities.delete(dep)
+          if (b.inspectedCompanionName === dep) b.inspectedCompanionName = null
         }
       }
     }
@@ -1775,18 +2053,54 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
         if (/butcher|murder|criminal|thief|villain|cursed/i.test(s)) return sum - 10
         return sum
       }, 0)
+      // Resolve live `.oamod` NPC level, base reaction, and alignment from world entity when available
+      let resolvedNpcLevel = level
+      let resolvedBaseReaction = reaction
+      let resolvedNpcAlignment = 0
+      const entitiesMap = (
+        b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } }; map?: unknown }
+      ).world?.entityManager?.entities
+      if (entitiesMap && typeof entitiesMap.values === 'function') {
+        for (const ent of entitiesMap.values()) {
+          const rec = ent as Record<string, unknown>
+          const sp = String(rec.sourcePath ?? rec.id ?? '')
+          const matched =
+            (npcSourceId && (sp === npcSourceId || sp.includes(npcSourceId))) ||
+            (!npcSourceId &&
+              (rec.base as { type?: string } | undefined)?.type === 'Npc' &&
+              b.resolveEntityDisplayName(rec).toLowerCase() === npcName.toLowerCase())
+          if (!matched) continue
+          const oamodNpc = resolveOamodEntityCombatRecord(b, rec, npcName)
+          if (oamodNpc.fromOamodPrototype) {
+            resolvedNpcLevel = oamodNpc.level
+          }
+          const npcComp = rec.npc as { reactionBase?: number } | undefined
+          if (typeof npcComp?.reactionBase === 'number' && npcComp.reactionBase > 0) {
+            resolvedBaseReaction = npcComp.reactionBase
+          }
+          const critStats = (rec.critter as { stats?: { alignment?: number } } | undefined)?.stats
+          if (typeof critStats?.alignment === 'number') {
+            resolvedNpcAlignment = critStats.alignment
+          }
+          break
+        }
+      }
+      const persistedReaction = b.npcReactions.get(npcSourceId || npcName)
       const queuedFate = snapActor?.queuedFateAction ?? null
       const forceGoodReaction = queuedFate === 'good-reaction' || queuedFate === 'reaction-boost'
       const computedReaction = computeOracleNpcReaction({
-        baseReaction: reaction,
+        baseReaction: persistedReaction ?? resolvedBaseReaction,
         beauty: snapActor?.attributes.beauty ?? 8,
         wearingFormalAttire,
         pcAlignment: b.pcAlignment,
-        npcAlignment: 0,
+        npcAlignment: resolvedNpcAlignment,
         pcRace: snapActor?.race,
-        reputationDelta: repDelta,
+        reputationDelta: persistedReaction !== undefined ? 0 : repDelta,
         forceGoodReaction,
       })
+      const finalReaction =
+        persistedReaction !== undefined && !forceGoodReaction ? persistedReaction : computedReaction.reaction
+      b.npcReactions.set(npcSourceId || npcName, finalReaction)
       if (forceGoodReaction) {
         void b.dispatchGameplay('fate-consume', { action: queuedFate }).catch(() => {})
         b.pushLog(`Fate Point spent — Force Good Reaction boosted ${npcName} to ${computedReaction.reaction} (${computedReaction.band})!`)
@@ -1797,8 +2111,8 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
         ...(npcSourceId ? { npcSourceId } : {}),
         ...(npcNameIndex !== undefined ? { npcNameIndex } : {}),
         metBefore,
-        reaction: computedReaction.reaction,
-        level,
+        reaction: finalReaction,
+        level: resolvedNpcLevel,
         records,
         appliedNodes: new Set(),
         nodeId: entryNode.id,
@@ -2026,7 +2340,16 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
     const waM = /^wa\s*(-?\d+)$/i.exec(clause)
     if (waM) {
       const rawWa = Number(waM[1])
-      const isWaiting = [...b.recruitedFollowerOrders.values()].some(o => o === 'wait')
+      let isWaiting = false
+      for (const [fName, ord] of b.recruitedFollowerOrders.entries()) {
+        if (
+          dlg.npcName.toLowerCase().includes(fName.toLowerCase()) ||
+          fName.toLowerCase().includes(dlg.npcName.toLowerCase())
+        ) {
+          isWaiting = ord === 'wait'
+          break
+        }
+      }
       if (rawWa > 0 && !isWaiting) return false
       if (rawWa < 0 && isWaiting) return false
       continue
@@ -2034,9 +2357,8 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
     const taM = /^ta\s*(-?\d+)$/i.exec(clause)
     if (taM) {
       const thr = Number(taM[1])
-      const techApt =
-        ((actor as { techAptitude?: number; magickAptitude?: number } | undefined)?.techAptitude ?? 0) -
-        ((actor as { magickAptitude?: number } | undefined)?.magickAptitude ?? 0)
+      const signedApt = b.controller.viewModel.aptitude
+      const techApt = Math.max(0, -signedApt)
       if (thr > 0 && techApt < thr) return false
       if (thr < 0 && techApt > -thr) return false
       continue
@@ -2044,9 +2366,8 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
     const maM = /^ma\s*(-?\d+)$/i.exec(clause)
     if (maM) {
       const thr = Number(maM[1])
-      const magApt =
-        ((actor as { magickAptitude?: number; techAptitude?: number } | undefined)?.magickAptitude ?? 0) -
-        ((actor as { techAptitude?: number } | undefined)?.techAptitude ?? 0)
+      const signedApt = b.controller.viewModel.aptitude
+      const magApt = Math.max(0, signedApt)
       if (thr > 0 && magApt < thr) return false
       if (thr < 0 && magApt > -thr) return false
       continue
@@ -2106,9 +2427,33 @@ export function evaluateRetailDialogueConditions(b: AuthoritativeGuiBridge,
     const inM = /^in\s*(-?\d+)$/i.exec(clause)
     if (inM) {
       const rawIn = Number(inM[1])
-      const hasIt = b.hasDialogueItem(Math.abs(rawIn))
-      if (rawIn > 0 && !hasIt) return false
-      if (rawIn < 0 && hasIt) return false
+      if (rawIn > 0) {
+        if (!b.hasDialogueItem(rawIn)) return false
+      } else if (rawIn < 0) {
+        const wantId = Math.abs(rawIn)
+        // In Arcanum `.dlg`, `in -<proto>` checks if the NPC carries `<proto>` (or fallback negation if NPC has no inventory)
+        let npcHasItem: boolean | null = null
+        const ents = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
+          ?.entityManager?.entities
+        if (ents && dlg.npcSourceId) {
+          for (const ent of ents.values()) {
+            const rec = ent as Record<string, unknown>
+            const sp = String(rec.sourcePath ?? rec.id ?? '')
+            if (sp === dlg.npcSourceId || sp.includes(dlg.npcSourceId)) {
+              const npcInv = b.buildRetailEntityLoot(rec, `${sp}:dlgcheck`)
+              npcHasItem = npcInv.some(
+                it => it.prototypeId === wantId || it.prototypeId === wantId + 20 || it.id.includes(String(wantId)),
+              )
+              break
+            }
+          }
+        }
+        if (npcHasItem !== null) {
+          if (!npcHasItem) return false
+        } else if (b.hasDialogueItem(wantId)) {
+          return false
+        }
+      }
       continue
     }
     const niM = /^ni\s*(\d+)$/i.exec(clause)

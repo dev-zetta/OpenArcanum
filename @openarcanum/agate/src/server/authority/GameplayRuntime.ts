@@ -41,6 +41,7 @@ import {
   type CharacterSkillId,
   CHARACTER_SKILL_IDS,
 } from '../../shared/character/CharacterSkills'
+import { advanceActorExperience } from '../../shared/character/ExperienceLevelTable'
 import { type AttributeId, ATTRIBUTE_IDS, type Attributes } from '../../shared/character/NeutralStats'
 import {
   CREATION_RACE_KEYS,
@@ -582,7 +583,9 @@ export default class GameplayRuntime {
         rt._touched = true
       },
       addExperience: amount => {
-        actor.experiencePoints = Math.max(0, actor.experiencePoints + Math.trunc(amount))
+        if (amount > 0) {
+          advanceActorExperience(actor, Math.trunc(amount))
+        }
         rt._touched = true
       },
       getQuestState: questId => {
@@ -762,13 +765,15 @@ export default class GameplayRuntime {
       // own derived maxima, and only overwrite hitPoints/fatiguePoints from
       // the World ledger before GameplayRuntime has mutated or when the World
       // ledger itself recorded real damage/fatigue loss.
+      const extraMaxHp = 4 * (record.purchasedHpPoints ?? 0) + (record.bonusMaxHp ?? 0)
+      const extraMaxFt = 4 * (record.purchasedFatiguePoints ?? 0) + (record.bonusMaxFatigue ?? 0)
       if (
         typeof state.maxHitPoints === 'number' &&
         state.maxHitPoints > 0 &&
         typeof state.hitPoints === 'number' &&
         Number.isFinite(state.hitPoints)
       ) {
-        record.maxHitPoints = Math.max(record.maxHitPoints, derived.maxHealth)
+        record.maxHitPoints = Math.max(record.maxHitPoints, derived.maxHealth + extraMaxHp)
         const worldHpLoss = Math.max(0, state.maxHitPoints - state.hitPoints)
         if (!this._touched || state.hitPoints <= 0 || worldHpLoss > 0) {
           record.hitPoints =
@@ -784,7 +789,7 @@ export default class GameplayRuntime {
         typeof state.fatiguePoints === 'number' &&
         Number.isFinite(state.fatiguePoints)
       ) {
-        record.maxFatigue = Math.max(record.maxFatigue, derived.maxFatigue)
+        record.maxFatigue = Math.max(record.maxFatigue, derived.maxFatigue + extraMaxFt)
         const worldFtLoss = Math.max(0, state.maxFatigue - state.fatiguePoints)
         if (!this._touched || state.fatiguePoints <= 0 || worldFtLoss > 0) {
           record.fatiguePoints =

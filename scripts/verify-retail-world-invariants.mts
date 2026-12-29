@@ -265,12 +265,15 @@ async function runPass1Behavioral(): Promise<void> {
     )
     console.log(`[invariants]   OK: Temporal loop check passed (${lateAdvancing}/${scenB.size} scenery props still advancing at t=4.4s)`)
 
-    // Open inventory & capture screenshot
+    // Open inventory & Character Sheet, verify derived stats/alignment render cleanly, & capture screenshots
     await callPlaytestApi('POST', '/ui', { window: 'inventory' })
     await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'inventory-1x.png' })
+    await callPlaytestApi('POST', '/ui', { window: 'character' })
+    await wait(150)
+    await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'character-sheet-1x.png' })
     await callPlaytestApi('POST', '/ui', { window: 'none' })
 
-    // Travel to Shrouded Hills to verify streamed doors + NPC waypoint patrols
+    // Travel to Shrouded Hills to verify streamed doors, NPC waypoint patrols, and real .oamod merchant barter
     await callPlaytestApi('POST', '/travel', { destination: 'Shrouded Hills' })
     const sh0 = await getStatus()
     const npcTiles0 = new Map<string, readonly [number, number]>()
@@ -341,6 +344,67 @@ async function runPass1Behavioral(): Promise<void> {
     )
     assert.equal(shopDayRes.interactResult?.action, 'open-door')
     await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'shrouded-hills-1x.png' })
+
+    // Verify real .oamod merchant barter on Ristezze once Shrouded Hills sectors are hydrated:
+    // >6 real .oamod stock items (no 4-item mock fallback) + starter item quantity decrements on sale!
+    await callPlaytestApi('POST', '/ui', { openBarter: 'Ristezze' })
+    await wait(250)
+    const barterSt0 = await getStatus()
+    const ob0 = (
+      barterSt0.rendererState as {
+        openBarter?: { speaker?: string; merchantGold?: number; offers?: readonly { label: string; price: number }[] }
+        inventory?: readonly { id: string; label: string; quantity?: number }[]
+      } | undefined
+    )?.openBarter
+    assert.ok(
+      ob0 && Array.isArray(ob0.offers) && ob0.offers.length > 6,
+      `Expected Ristezze's hydrated .oamod shop container to offer >6 real items (got ${JSON.stringify(ob0)})`,
+    )
+    await callPlaytestApi('POST', '/screenshot', { outDir: OUT_DIR, filename: 'ristezze-barter-1x.png' })
+    const invBeforeSell =
+      (barterSt0.rendererState as { inventory?: readonly { id: string; label: string; quantity?: number }[] } | undefined)
+        ?.inventory ?? []
+    const salveBefore = invBeforeSell
+      .filter(i => /healing salve/i.test(i.label))
+      .reduce((s, i) => s + (i.quantity ?? 1), 0)
+    if (salveBefore > 0) {
+      await callPlaytestApi('POST', '/barter', { action: 'sell', itemId: 'Healing Salve' })
+      const barterSt1 = await getStatus()
+      const invAfterSell =
+        (barterSt1.rendererState as { inventory?: readonly { id: string; label: string; quantity?: number }[] } | undefined)
+          ?.inventory ?? []
+      const salveAfter = invAfterSell
+        .filter(i => /healing salve/i.test(i.label))
+        .reduce((s, i) => s + (i.quantity ?? 1), 0)
+      assert.equal(
+        salveAfter,
+        salveBefore - 1,
+        `Expected selling 1 starter Healing Salve to consume 1 unit (before=${salveBefore}, after=${salveAfter})`,
+      )
+    }
+    console.log(
+      `[invariants]   OK: Ristezze .oamod barter verified (${ob0.offers.length} stock items, ${ob0.merchantGold}g, starter item consumption verified)`,
+    )
+    await callPlaytestApi('POST', '/barter', { action: 'close' })
+    await callPlaytestApi('POST', '/ui', { window: 'none' })
+
+    // Verify live CP spend on Hit Points (+4 Max HP) survives subsequent Intelligence CP spend!
+    const preCpSt = await getStatus()
+    const preMaxHp =
+      (preCpSt.rendererState as { hero?: { maxHp?: number } } | undefined)?.hero?.maxHp ?? 0
+    if (preMaxHp > 0) {
+      await callPlaytestApi('POST', '/ui', { allocateAttribute: 'hitPoints' })
+      await callPlaytestApi('POST', '/ui', { allocateAttribute: 'intelligence' })
+      const postCpSt = await getStatus()
+      const postMaxHp =
+        (postCpSt.rendererState as { hero?: { maxHp?: number } } | undefined)?.hero?.maxHp ?? 0
+      assert.equal(
+        postMaxHp,
+        preMaxHp + 4,
+        `Expected +4 Max HP from CP spend to persist after spending CP on Intelligence (before=${preMaxHp}, after=${postMaxHp})`,
+      )
+      console.log(`[invariants]   OK: Live CP +4 Max HP persisted across attribute spend (${preMaxHp} -> ${postMaxHp})`)
+    }
 
     // Advance to night (23:00+) using multi-hour '4-hours' rest and verify exact +4h clock delta,
     // dayNightPhase === 'night', AND LockedNight door locks

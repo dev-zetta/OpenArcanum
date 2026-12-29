@@ -77,6 +77,12 @@ export interface ActorSessionRecord {
   discoveredLocations: string[]
   rumors: string[]
   inventory: ActorInventoryItemRecord[]
+  purchasedHpPoints?: number
+  purchasedFatiguePoints?: number
+  bonusMaxHp?: number
+  bonusMaxFatigue?: number
+  baselineAttributes?: Record<string, number>
+  baselineSkills?: Record<string, number>
 }
 
 export interface ActorSessionStoreCheckpoint {
@@ -102,17 +108,17 @@ const ALL_SKILL_IDS = [
   'melee',
   'throwing',
   'backstab',
-  'pickpocket',
+  'pick-pocket',
   'prowling',
-  'spot_trap',
+  'spot-trap',
   'gambling',
   'haggle',
   'heal',
   'persuasion',
   'repair',
   'firearms',
-  'pick_locks',
-  'disarm_traps',
+  'pick-locks',
+  'disarm-traps',
 ] as const
 
 const ALL_DISCIPLINE_IDS = [
@@ -120,11 +126,23 @@ const ALL_DISCIPLINE_IDS = [
   'chemistry',
   'electric',
   'explosives',
-  'gun_smithy',
+  'gun-smithy',
   'mechanical',
   'smithy',
   'therapeutics',
 ] as const
+
+const LEGACY_SKILL_KEY_MAP: Readonly<Record<string, string>> = Object.freeze({
+  pickpocket: 'pick-pocket',
+  spot_trap: 'spot-trap',
+  pick_locks: 'pick-locks',
+  disarm_traps: 'disarm-traps',
+})
+
+const LEGACY_DISCIPLINE_KEY_MAP: Readonly<Record<string, string>> = Object.freeze({
+  gun_smithy: 'gun-smithy',
+  electrical: 'electric',
+})
 
 function cloneItem(item: ActorInventoryItemRecord): ActorInventoryItemRecord {
   return { ...item }
@@ -152,6 +170,12 @@ function cloneActor(record: ActorSessionRecord): ActorSessionRecord {
     discoveredLocations: [...record.discoveredLocations],
     rumors: [...record.rumors],
     inventory: record.inventory.map(cloneItem),
+    purchasedHpPoints: record.purchasedHpPoints ?? 0,
+    purchasedFatiguePoints: record.purchasedFatiguePoints ?? 0,
+    bonusMaxHp: record.bonusMaxHp ?? 0,
+    bonusMaxFatigue: record.bonusMaxFatigue ?? 0,
+    ...(record.baselineAttributes ? { baselineAttributes: { ...record.baselineAttributes } } : {}),
+    ...(record.baselineSkills ? { baselineSkills: { ...record.baselineSkills } } : {}),
   }
 }
 
@@ -394,6 +418,24 @@ export class ActorSessionStateStore {
       ) {
         throw new Error('Invalid actor hero attribute modifiers in checkpoint')
       }
+      const normSkills: Record<string, ActorSkillStateRecord> = { ...base.skills }
+      for (const [rawKey, val] of Object.entries(entry.skills ?? {})) {
+        const key = LEGACY_SKILL_KEY_MAP[rawKey] ?? rawKey
+        if (val && typeof val === 'object') {
+          const vRec = val as Partial<ActorSkillStateRecord>
+          normSkills[key] = {
+            ranks: Math.max(normSkills[key]?.ranks ?? 0, typeof vRec.ranks === 'number' ? vRec.ranks : 0),
+            training: vRec.training ?? normSkills[key]?.training ?? 'none',
+          }
+        }
+      }
+      const normDisciplines: Record<string, number> = { ...base.disciplines }
+      for (const [rawKey, val] of Object.entries(entry.disciplines ?? {})) {
+        const key = LEGACY_DISCIPLINE_KEY_MAP[rawKey] ?? rawKey
+        if (typeof val === 'number') {
+          normDisciplines[key] = Math.max(normDisciplines[key] ?? 0, val)
+        }
+      }
       const merged: ActorSessionRecord = {
         ...base,
         ...cloneActor({
@@ -403,8 +445,8 @@ export class ActorSessionStateStore {
           heroSelected: optional.heroSelected ?? base.heroSelected,
           heroAttributeModifiers: { ...(modifiers ?? {}) },
           attributes: { ...base.attributes, ...(entry.attributes ?? {}) },
-          skills: { ...base.skills, ...(entry.skills ?? {}) },
-          disciplines: { ...base.disciplines, ...(entry.disciplines ?? {}) },
+          skills: normSkills,
+          disciplines: normDisciplines,
         }),
       }
       this.#actors.set(merged.actorId, merged)

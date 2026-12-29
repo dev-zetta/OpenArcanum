@@ -61,7 +61,10 @@ import {
 } from './oracle-equipment-rules'
 import { resolveOracleConsumableEffect } from './oracle-timed-effects'
 import { classifyCraftedDevice, evaluateThrownDeviceAttack } from './oracle-crafted-devices'
-import { resolveOamodItemCombatStats } from '../data/archive-prototype-catalog'
+import {
+  resolveOamodEntityCombatRecord,
+  resolveOamodItemCombatStats,
+} from '../data/archive-prototype-catalog'
 
 function resolveArmorAppearanceKey(label: string | null | undefined): string {
   if (!label) return 'Underwear'
@@ -476,6 +479,41 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
       }
     }
   }
+  // Newspapers ("The Tarantian")
+  if (lower.includes('tarantian') || lower.includes('newspaper')) {
+    b.openWrittenDocument({
+      title: found.label,
+      kind: 'newspaper',
+      pages: buildArchiveNewspaperIssuePages(),
+    })
+    b.pushLog(`Opened ${found.label}.`)
+    b.scheduleSync(0)
+    return { ok: true, action: 'read-newspaper', item: found.label, documentTitle: found.label }
+  }
+
+  // Magick Spell Scrolls ("Scroll of Harm", "Scroll of Unlocking Cantrip", "Exit Scroll", etc.)
+  if (
+    !lower.includes('schematic') &&
+    (found.type === 'Scroll' || /\bscroll\b/i.test(found.label))
+  ) {
+    const rawSpellQuery = found.label
+      .replace(/^scroll\s*(?:of|:|-)\s*/i, '')
+      .replace(/\s*scroll$/i, '')
+      .trim()
+    const scrollSpell =
+      b.resolveSpellCatalogEntry(rawSpellQuery) ??
+      (/^exit$/i.test(rawSpellQuery) ? b.resolveSpellCatalogEntry('Teleport') : null)
+    if (scrollSpell) {
+      b.consumeHeroInventoryUnit(found.id, 1)
+      const castRes = await castSpellOnWorldTarget(b, scrollSpell.spellId, undefined, undefined, { viaScroll: true })
+      if (castRes.ok) {
+        b.pushLog(`Invoked ${found.label} (${scrollSpell.name})!`)
+      }
+      b.scheduleSync(0)
+      return { ok: castRes.ok, action: 'cast-scroll', item: found.label, ...(castRes.error ? { error: castRes.error } : {}) }
+    }
+  }
+
   if (
     lower.includes('note') ||
     lower.includes('letter') ||
@@ -696,7 +734,8 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
           if (!oid) continue
           let oStat = b.retailCombatStats.get(oid)
           if (!oStat) {
-            oStat = { hp: 18, maxHp: 18 }
+            const oamodEnt = resolveOamodEntityCombatRecord(b, rec, oName)
+            oStat = { hp: oamodEnt.initialHp, maxHp: oamodEnt.maxHp }
             b.retailCombatStats.set(oid, oStat)
           }
           if (oStat.hp <= 0) continue
@@ -883,14 +922,9 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
     }
   }
 
-  if (
-    lower.includes('bandage') ||
-    lower.includes('medical') ||
-    lower.includes('antidote') ||
-    lower.includes('cure')
-  ) {
+  if (lower.includes('bandage') || lower.includes('medical kit') || lower === 'medical') {
     const med = await b.useMedicalHealSkill({
-      neutralizePoison: lower.includes('antidote') || lower.includes('cure') || true,
+      neutralizePoison: true,
     })
     return { ok: med.ok, action: 'medical-heal', item: found.label }
   }
@@ -898,22 +932,16 @@ export async function useOrEquipInventoryItem(b: AuthoritativeGuiBridge,
   const eff = resolveOracleConsumableEffect(found.label, b.controller.viewModel.snapshot?.actor.aptitude ?? 0)
   if (eff.recognized) {
     if (eff.consumeOne) {
-      const lIdx = b.lootedRetailItems.findIndex(i => i.id === found.id)
-      if (lIdx >= 0) {
-        const curQty = b.lootedRetailItems[lIdx]?.quantity ?? 1
-        if (curQty > 1) {
-          b.lootedRetailItems[lIdx] = { ...b.lootedRetailItems[lIdx]!, quantity: curQty - 1 }
-        } else {
-          b.lootedRetailItems.splice(lIdx, 1)
-        }
-      }
+      b.consumeHeroInventoryUnit(found.id, 1)
     }
-    if (eff.hpRestore > 0 || eff.fatigueRestore > 0) {
+    if (eff.hpRestore > 0 || eff.fatigueRestore > 0 || eff.curePoison) {
       await b
         .dispatchGameplay('use-consumable', {
           item: found.id,
+          itemName: found.label,
           hpRestore: Math.max(0, eff.hpRestore),
           fatigueRestore: Math.max(0, eff.fatigueRestore),
+          curePoison: eff.curePoison,
         })
         .catch(() => {})
     }
@@ -967,7 +995,16 @@ export async function learnSpell(b: AuthoritativeGuiBridge,
   if (isSpellKnownInSet(known, def) || b.learnedSpellIds.has(def.spellId)) {
     return { ok: true, spellId: def.spellId, spellName: def.name, college: def.college, tier: def.tier }
   }
-  const res = await b.dispatchGameplay('learn-spell', { spellId: def.spellId })
+  const minLevels = [1, 1, 5, 10, 15] as const
+  const minLv = minLevels[def.tier - 1] ?? 15
+  const heroLv = b.controller.viewModel.snapshot?.actor.level ?? 1
+  if (heroLv < minLv) {
+    const msg = `${def.name} requires Character Level ${minLv} (current: Level ${heroLv}).`
+    b.pushLog(msg)
+    b.scheduleSync(0)
+    return { ok: false, spellId: def.spellId, spellName: def.name, error: msg }
+  }
+  const res = await b.dispatchGameplay('learn-spell', { spellId: def.spellId, enforceLevelGate: true })
   if (!res) {
     return {
       ok: false,
@@ -987,6 +1024,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
   spellIdOrQuery: number | string,
   targetQuery?: string,
   destinationQuery?: string,
+  options?: { readonly viaScroll?: boolean },
 ): Promise<{
   ok: boolean
   spellId?: number
@@ -1003,10 +1041,11 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
 }> {
   const def = b.resolveSpellCatalogEntry(spellIdOrQuery)
   if (!def) return { ok: false, error: `Unknown spell "${String(spellIdOrQuery)}"` }
+  const scrollExtra = options?.viaScroll ? { viaScroll: true } : {}
 
   const clientAny = b.client as unknown as {
-    player?: { base?: { location?: { x: number; y: number } } }
-    map?: { id?: string }
+    player?: { base?: { location?: { x: number; y: number; set?: (xy: [number, number]) => void } } }
+    map?: { id?: string; isWalkable?: (x: number, y: number) => boolean }
     world?: { entityManager?: { entities?: Map<string, unknown> } }
   }
   const entities = clientAny.world?.entityManager?.entities
@@ -1014,8 +1053,81 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     ? [Math.round(clientAny.player.base.location.x), Math.round(clientAny.player.base.location.y)]
     : [0, 0]
 
+  // Conveyance Tier 4 Spatial Distortion: local short-range tile blink (distinct from Tier 5 overland Teleport!)
+  if (def.name === 'Spatial Distortion') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, ...scrollExtra })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    let bx = pLoc[0] - 5
+    let by = pLoc[1]
+    if (destinationQuery && /^(-?\d+)\s*,\s*(-?\d+)$/.test(destinationQuery.trim())) {
+      const m = /^(-?\d+)\s*,\s*(-?\d+)$/.exec(destinationQuery.trim())!
+      const wantX = Number(m[1])
+      const wantY = Number(m[2])
+      const dist = Math.hypot(wantX - pLoc[0], wantY - pLoc[1])
+      const clamped = dist > 10 ? 10 / dist : 1
+      bx = Math.round(pLoc[0] + (wantX - pLoc[0]) * clamped)
+      by = Math.round(pLoc[1] + (wantY - pLoc[1]) * clamped)
+    } else if (typeof clientAny.map?.isWalkable === 'function') {
+      const offsets: readonly [number, number][] = [
+        [-6, 0],
+        [0, -6],
+        [6, 0],
+        [0, 6],
+        [-4, -4],
+        [4, 4],
+      ]
+      for (const [dx, dy] of offsets) {
+        if (clientAny.map.isWalkable(pLoc[0] + dx, pLoc[1] + dy)) {
+          bx = pLoc[0] + dx
+          by = pLoc[1] + dy
+          break
+        }
+      }
+    }
+    spawnCollegeSpellVfx(b, pLoc, [bx, by], def.college, def.name)
+    playWorldSfx(b, 'sfx:spell:teleport', [bx, by])
+    const playerLoc = clientAny.player?.base?.location
+    if (playerLoc) {
+      if (typeof playerLoc.set === 'function') playerLoc.set([bx, by])
+      else {
+        playerLoc.x = bx
+        playerLoc.y = by
+      }
+    }
+    b.syncFollowerPositions([bx, by])
+    spawnFloatingCombatText(b, bx, by, 'BLINK!', 'spell')
+    b.pushLog(`Cast Spatial Distortion — blinked through space to [${bx}, ${by}]!`)
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, destination: `${bx},${by}` }
+  }
+
+  if (def.name === 'Illuminate') {
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, ...scrollExtra })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    b.torchLit = true
+    spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
+    spawnFloatingCombatText(b, pLoc[0], pLoc[1], 'ILLUMINATE', 'spell')
+    b.pushLog('Cast Illuminate — radiant magickal light surrounds you!')
+    b.scheduleSync(0)
+    return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory }
+  }
+
   if (def.name === 'Teleport' || def.effectCategory === 'teleport') {
-    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, ...scrollExtra })
     if (!betaRes) {
       return {
         ok: false,
@@ -1301,7 +1413,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
   }
 
   if (def.name === 'Magelock') {
-    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, ...scrollExtra })
     if (!betaRes) {
       return {
         ok: false,
@@ -1311,6 +1423,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       }
     }
     let lockedName = 'Nearest Door'
+    let sealedSp = ''
     if (entities && typeof entities.values === 'function') {
       let best = Infinity
       for (const ent of entities.values()) {
@@ -1322,13 +1435,17 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         if (d < best && d <= 14) {
           best = d
           lockedName = b.resolveEntityDisplayName(rec)
-          const sp = String(rec.sourcePath ?? rec.id ?? '')
-          if (sp) b.unlockedWorldLockIds.delete(sp)
+          sealedSp = String(rec.sourcePath ?? rec.id ?? '')
         }
       }
     }
+    if (sealedSp) {
+      b.unlockedWorldLockIds.delete(sealedSp)
+      b.jammedWorldLockIds.add(sealedSp)
+      await b.toggleWorldPortal(sealedSp, false).catch(() => {})
+    }
     spawnCollegeSpellVfx(b, pLoc, pLoc, def.college, def.name, { selfOnly: true })
-    b.pushLog(`Cast Magelock — sealed ${lockedName} with temporal force!`)
+    b.pushLog(`Cast Magelock — sealed ${lockedName} with arcane force!`)
     b.scheduleSync(0)
     return { ok: true, spellId: def.spellId, spellName: def.name, effectCategory: def.effectCategory, targetName: lockedName }
   }
@@ -1385,6 +1502,110 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       spellName: def.name,
       effectCategory: def.effectCategory,
       ...(target ? { targetId: target.id, targetName: target.name } : {}),
+    }
+  }
+
+  // Enemy-targeted Crowd Control, Mind Control, & Debuff Spells
+  // (Stun, Entangle, Charm, Dominate Will, Charm Beast, Control Beast, Flash, Blur Sight,
+  //  Weaken, Shrink, Flesh to Stone, Polymorph, Drain Will, Bonds of Magic, Congeal Time, Stasis)
+  if (def.effectCategory === 'control' || def.effectCategory === 'debuff') {
+    let ccTarget: Record<string, unknown> | null = null
+    let bestDist = Infinity
+    const q = (targetQuery ?? b.controller.viewModel.selectedTarget?.id ?? '').trim()
+    const qLower = q.toLowerCase()
+    const beastOnly = /charm beast|control beast/i.test(def.name)
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        if (!ent || ent === (b.client as unknown as { player?: unknown }).player) continue
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number }; flags?: { has?: (f: string) => boolean } }
+          | undefined
+        if (!base || base.type !== 'Npc' || base.flags?.has?.('Off') || base.flags?.has?.('Destroyed')) continue
+        const critter = rec.critter as { deathTime?: number; flags?: { has?: (f: string) => boolean } | string[] } | undefined
+        if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+        if ([...b.recruitedFollowerEntities.values()].includes(rec)) continue
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        if ((b.retailCombatStats.get(sp)?.hp ?? 1) <= 0) continue
+        const disp = b.resolveEntityDisplayName(rec)
+        const isAnimal =
+          (Array.isArray(critter?.flags) ? critter.flags.includes('Animal') : Boolean(critter?.flags?.has?.('Animal'))) ||
+          /wolf|kite|rat|bear|spider|boar|dog|beast|snake|lizard/i.test(disp)
+        if (beastOnly && !isAnimal) continue
+        const d = Math.hypot((base.location?.x ?? 0) - pLoc[0], (base.location?.y ?? 0) - pLoc[1])
+        if (q) {
+          if ((sp === q || sp.toLowerCase().includes(qLower) || disp.toLowerCase().includes(qLower)) && d < bestDist) {
+            bestDist = d
+            ccTarget = rec
+          }
+        } else if (d <= 18 && d < bestDist) {
+          bestDist = d
+          ccTarget = rec
+        }
+      }
+    }
+    if (!ccTarget) {
+      const msg = beastOnly
+        ? `${def.name} requires a living beast/animal target nearby.`
+        : q
+          ? `No living target matched "${q}"`
+          : `No valid target within range for ${def.name}`
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return { ok: false, spellId: def.spellId, spellName: def.name, error: msg }
+    }
+    const sourceId = String(ccTarget.sourcePath ?? ccTarget.id ?? '')
+    const displayName = b.resolveEntityDisplayName(ccTarget)
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, targetId: sourceId, ...scrollExtra })
+    if (!betaRes) {
+      return {
+        ok: false,
+        spellId: def.spellId,
+        spellName: def.name,
+        error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
+      }
+    }
+    const tLoc = (ccTarget.base as { location?: { x?: number; y?: number } } | undefined)?.location
+    const stx = Math.round(tLoc?.x ?? pLoc[0])
+    const sty = Math.round(tLoc?.y ?? pLoc[1])
+    const pal = spawnCollegeSpellVfx(b, pLoc, [stx, sty], def.college, def.name)
+    playWorldSfx(b, resolveSpellSfxCue(def.name, def.college), [stx, sty])
+    flashActorSprite(ccTarget, pal.tintHex, 200)
+    const nLower = def.name.toLowerCase()
+    const isCharm = /charm|dominate|control beast/.test(nLower)
+    const isHardStun = /stun|entangle|stasis|flesh to stone|flash|nightmare/.test(nLower)
+    const durMs = def.maintained ? 25000 : 4500 + def.tier * 1800
+    if (isCharm) {
+      markEnemyCharmed(b, sourceId, durMs)
+      spawnFloatingCombatText(b, stx, sty, 'CHARMED!', 'status')
+      b.pushLog(`Cast ${def.name} — ${displayName} falls under your sway!`)
+    } else if (isHardStun) {
+      b.retailEnemyStatuses.set(sourceId, {
+        ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+        stunnedUntil: performance.now() + durMs,
+      })
+      spawnSpellGroundHazard(b, `cc-${sourceId}`, [stx, sty], def.college, def.name, Math.min(durMs, 9000), 52)
+      spawnFloatingCombatText(b, stx, sty, `${def.name.toUpperCase()}!`, 'status')
+      b.pushLog(`Cast ${def.name} — ${displayName} is immobilized!`)
+    } else {
+      b.retailEnemyStatuses.set(sourceId, {
+        ...(b.retailEnemyStatuses.get(sourceId) ?? {}),
+        slowedUntil: performance.now() + durMs,
+      })
+      spawnFloatingCombatText(b, stx, sty, `${def.name.toUpperCase()}!`, 'status')
+      b.pushLog(`Cast ${def.name} — afflicted ${displayName}!`)
+    }
+    const activeMaintainedCc = b.controller.viewModel.snapshot?.actor.maintainedSpells ?? []
+    syncMaintainedSpellAura(b, activeMaintainedCc)
+    b.scheduleSync(0)
+    return {
+      ok: true,
+      spellId: def.spellId,
+      spellName: def.name,
+      effectCategory: def.effectCategory,
+      targetId: sourceId,
+      targetName: displayName,
     }
   }
 
@@ -1454,7 +1675,7 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
     const sourceId = String(found.sourcePath ?? found.id ?? '')
     const displayName = b.resolveEntityDisplayName(found)
-    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, targetId: sourceId })
+    const betaRes = await b.dispatchGameplay('cast-spell', { spellId: def.spellId, targetId: sourceId, ...scrollExtra })
     if (!betaRes) {
       return {
         ok: false,
@@ -1463,17 +1684,28 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         error: b.actionLog[b.actionLog.length - 1] ?? 'Spell cast failed',
       }
     }
-    const rawSpellDamage =
-      typeof betaRes.spellDamage === 'number' && betaRes.spellDamage > 0
-        ? betaRes.spellDamage
-        : Math.max(12, def.tier * 16)
-    const targetResMeta = (found.base as { resistance?: OracleResistanceProfile } | undefined)?.resistance
+    const targetCombatRec = resolveOamodEntityCombatRecord(b, found, displayName)
+    const baseBySpell: Record<string, number> = {
+      Harm: 16,
+      'Plague of Insects': 18,
+      'Poison Vapours': 20,
+      'Stone Throw': 22,
+      'Wall of Fire': 20,
+      Jolt: 22,
+      'Unseen Force': 26,
+      'Squall of Ice': 30,
+      Fireflash: 34,
+      'Bolt of Lightning': 48,
+      'Quench Life': 110,
+      Disintegrate: 150,
+    }
+    const unscaledBaseDmg = baseBySpell[def.name] ?? Math.max(12, def.tier * 14)
     const spellChannel = inferSpellDamageChannel(def.college, def.name)
-    const targetChanRes = resolveTargetChannelResistance(spellChannel, targetResMeta, 0)
+    const targetChanRes = resolveTargetChannelResistance(spellChannel, targetCombatRec.resistance, 0)
     const oracleSpell = computeOracleSpellResolution({
-      baseDamage: rawSpellDamage,
+      baseDamage: unscaledBaseDmg,
       casterAptitude: b.controller.viewModel.snapshot?.actor.aptitude ?? 0,
-      targetMagicResistance: targetResMeta?.magic ?? 0,
+      targetMagicResistance: targetCombatRec.resistance.magic ?? 0,
       targetChannelResistance: targetChanRes,
       spellTier: def.tier,
     })
@@ -1493,9 +1725,11 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         killed: false,
       }
     }
-    const spellDamage = Math.max(1, oracleSpell.finalDamage)
+    const wpBonusScale = 1 + Math.max(0, (b.controller.viewModel.snapshot?.actor.attributes.willpower ?? 8) - 8) * 0.04
+    const spellDamage = Math.max(1, Math.round(oracleSpell.finalDamage * wpBonusScale))
     const base = found.base as {
       prototype?: number
+      location?: { x?: number; y?: number; set?: (xy: [number, number]) => void }
       health?: { damage?: number }
       flags?: { add?: (f: string) => void }
     }
@@ -1509,20 +1743,26 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     let stats = b.retailCombatStats.get(sourceId)
     if (!stats) {
       const isKerghan = sourceId.includes('36A0BF2E') || /kerghan/i.test(displayName)
-      const isWarven = sourceId.includes('9B69841C') || /warven/i.test(displayName)
-      const defaultMax = isKerghan
-        ? 120
-        : isWarven
-          ? 36
-          : isAnimal
-            ? 14
-            : /kite|wolf|bear|rat|zombie|bandit/i.test(displayName)
-              ? 18
-              : 24
-      stats = { hp: defaultMax, maxHp: defaultMax }
+      const initHp = isKerghan ? Math.max(120, targetCombatRec.initialHp) : targetCombatRec.initialHp
+      const initMax = isKerghan ? Math.max(120, targetCombatRec.maxHp) : targetCombatRec.maxHp
+      stats = { hp: initHp, maxHp: initMax }
       b.retailCombatStats.set(sourceId, stats)
     }
     stats.hp = Math.max(0, stats.hp - spellDamage)
+    if (def.name === 'Unseen Force' && stats.hp > 0 && base.location) {
+      const dx = (base.location.x ?? pLoc[0]) - pLoc[0]
+      const dy = (base.location.y ?? pLoc[1]) - pLoc[1]
+      const len = Math.max(1, Math.hypot(dx, dy))
+      const kx = Math.round((base.location.x ?? pLoc[0]) + (dx / len) * 2)
+      const ky = Math.round((base.location.y ?? pLoc[1]) + (dy / len) * 2)
+      if (!clientAny.map?.isWalkable || clientAny.map.isWalkable(kx, ky)) {
+        if (typeof base.location.set === 'function') base.location.set([kx, ky])
+        else {
+          base.location.x = kx
+          base.location.y = ky
+        }
+      }
+    }
     const targetLoc = (found.base as { location?: { x?: number; y?: number } } | undefined)?.location
     const stx = Math.round(targetLoc?.x ?? pLoc[0])
     const sty = Math.round(targetLoc?.y ?? pLoc[1])
@@ -1578,7 +1818,8 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
         if (!oid) continue
         let oStat = b.retailCombatStats.get(oid)
         if (!oStat) {
-          oStat = { hp: 18, maxHp: 18 }
+          const oamodSplash = resolveOamodEntityCombatRecord(b, rec, b.resolveEntityDisplayName(rec))
+          oStat = { hp: oamodSplash.initialHp, maxHp: oamodSplash.maxHp }
           b.retailCombatStats.set(oid, oStat)
         }
         if (oStat.hp <= 0) continue
@@ -1713,9 +1954,40 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     }
   }
 
+  if (def.name === 'Create Undead') {
+    let hasNearbyCorpse = false
+    if (entities && typeof entities.values === 'function') {
+      for (const ent of entities.values()) {
+        const rec = ent as Record<string, unknown>
+        if (clientAny.map && rec.map && rec.map !== clientAny.map) continue
+        const base = rec.base as
+          | { type?: string; location?: { x?: number; y?: number }; health?: { damage?: number } }
+          | undefined
+        if (!base || base.type !== 'Npc' || !base.location) continue
+        const crit = rec.critter as { deathTime?: number } | undefined
+        const sp = String(rec.sourcePath ?? rec.id ?? '')
+        const dead =
+          (base.health?.damage ?? 0) >= 1000 ||
+          (crit?.deathTime ?? 0) > 0 ||
+          (b.retailCombatStats.get(sp)?.hp ?? 1) <= 0
+        if (dead && Math.hypot((base.location.x ?? 0) - pLoc[0], (base.location.y ?? 0) - pLoc[1]) <= 16) {
+          hasNearbyCorpse = true
+          break
+        }
+      }
+    }
+    if (!hasNearbyCorpse) {
+      const msg = 'Create Undead requires a fallen corpse nearby to reanimate!'
+      b.pushLog(msg)
+      b.scheduleSync(0)
+      return { ok: false, spellId: def.spellId, spellName: def.name, error: msg }
+    }
+  }
+
   const betaRes = await b.dispatchGameplay('cast-spell', {
     spellId: def.spellId,
     ...(targetQuery ? { targetId: targetQuery } : {}),
+    ...scrollExtra,
   })
   if (!betaRes) {
     return {
@@ -1762,28 +2034,21 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
       if (fallenPeer) {
         await resurrectFallenPlayer(b, fallenPeer.actorId, 'spell:resurrect')
       } else {
-        const em = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
-          ?.entityManager?.entities
-        if (em) {
-          for (const ent of em.values()) {
-            const rec = ent as Record<string, unknown>
-            const sp = String(rec.sourcePath ?? rec.id ?? '')
-            const st = sp ? b.retailCombatStats.get(sp) : undefined
-            if (!st || st.hp > 0) continue
-            st.hp = Math.max(1, Math.round(st.maxHp * 0.5))
-            const vis = (rec.visual as { classes?: { current?: { animation?: string; sprite?: { change?: (v: unknown) => Promise<void> } } } } | undefined)?.classes?.current
-            if (vis) {
-              vis.animation = 'Stand'
-              if (typeof vis.sprite?.change === 'function') void vis.sprite.change(vis).catch(() => {})
-            }
-            const loc = (rec.base as { location?: { x?: number; y?: number } } | undefined)?.location
-            const rx = Math.round(loc?.x ?? hx)
-            const ry = Math.round(loc?.y ?? hy)
-            spawnCollegeSpellVfx(b, [hx, hy], [rx, ry], 'white-necromantic', 'Resurrect')
-            spawnFloatingCombatText(b, rx, ry, 'RESURRECTED!', 'heal')
-            b.pushLog(`Resurrected ${b.resolveEntityDisplayName(rec)} with ${st.hp}/${st.maxHp} HP!`)
+        let revivedFollower = false
+        for (const fName of b.recruitedNpcNames) {
+          const fKey = `follower:${fName}`
+          const fStat = b.retailCombatStats.get(fKey)
+          if (fStat && fStat.hp <= 0) {
+            fStat.hp = fStat.maxHp
+            revivedFollower = true
+            spawnCollegeSpellVfx(b, [hx, hy], [hx, hy], 'white-necromantic', 'Resurrect')
+            spawnFloatingCombatText(b, hx, hy, `${fName.toUpperCase()} RESURRECTED!`, 'heal')
+            b.pushLog(`Resurrected fallen companion ${fName} (${fStat.hp}/${fStat.maxHp} HP)!`)
             break
           }
+        }
+        if (!revivedFollower) {
+          b.pushLog('Cast Resurrect — no fallen party members require resurrection.')
         }
       }
     }
@@ -1851,8 +2116,54 @@ export async function castSpellOnWorldTarget(b: AuthoritativeGuiBridge,
     if (def.name === 'Major Healing' && b.activeInjuries.length > 0) {
       b.activeInjuries.splice(0, b.activeInjuries.length)
     }
-    b.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
+    // If inspecting or targeting a wounded companion, heal that companion as well!
+    if (def.effectCategory === 'heal' && b.inspectedCompanionName) {
+      const fStat = b.retailCombatStats.get(`follower:${b.inspectedCompanionName}`)
+      if (fStat && fStat.hp > 0 && fStat.hp < fStat.maxHp) {
+        const gain = def.name === 'Major Healing' ? 60 : 24
+        fStat.hp = Math.min(fStat.maxHp, fStat.hp + gain)
+        b.pushLog(`Cast ${def.name} on ${b.inspectedCompanionName} (+${gain} HP)!`)
+      } else {
+        b.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
+      }
+    } else {
+      b.pushLog(`Cast ${def.name} (+${healedHp} HP restored).`)
+    }
   } else {
+    if (def.effectCategory === 'buff') {
+      const nowMs = Date.now()
+      const buffSpec =
+        def.name === 'Hardened Hands'
+          ? { name: 'Hardened Hands', statDeltas: { strength: 2 }, acBonus: 2, drBonus: 0, mrBonus: 0, speedBonus: 0 }
+          : def.name === 'Spell Shield'
+            ? { name: 'Spell Shield', statDeltas: {}, acBonus: 0, drBonus: 0, mrBonus: 35, speedBonus: 0 }
+            : def.name === 'Body of Stone'
+              ? { name: 'Body of Stone', statDeltas: {}, acBonus: 15, drBonus: 45, mrBonus: 0, speedBonus: -3 }
+              : def.name === 'Body of Air'
+                ? { name: 'Body of Air', statDeltas: {}, acBonus: 10, drBonus: 40, mrBonus: 0, speedBonus: 4 }
+                : def.name === 'Body of Fire'
+                  ? { name: 'Body of Fire', statDeltas: { dexterity: 2 }, acBonus: 8, drBonus: 25, mrBonus: 15, speedBonus: 2 }
+                  : def.name === 'Body of Water'
+                    ? { name: 'Body of Water', statDeltas: { beauty: 2 }, acBonus: 8, drBonus: 35, mrBonus: 10, speedBonus: 0 }
+                    : null
+      if (buffSpec) {
+        b.activeTimedBuffs = [
+          ...b.activeTimedBuffs.filter(tb => tb.expiresAtMs > nowMs && tb.name !== buffSpec.name),
+          {
+            id: `spellbuff:${def.spellId}:${nowMs}`,
+            name: buffSpec.name,
+            source: 'spell' as const,
+            durationMs: 60000,
+            expiresAtMs: nowMs + 60000,
+            statDeltas: buffSpec.statDeltas,
+            speedBonus: buffSpec.speedBonus,
+            acBonus: buffSpec.acBonus,
+            drBonus: buffSpec.drBonus,
+            mrBonus: buffSpec.mrBonus,
+          },
+        ]
+      }
+    }
     b.pushLog(`Cast ${def.name}${def.maintained ? ' (maintained)' : ''}!`)
   }
   b.scheduleSync(0)
@@ -2201,20 +2512,11 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
     }
   }
 
-  const consumeOne = (targetId: string) => {
-    const idx = b.lootedRetailItems.findIndex(i => i.id === targetId)
-    if (idx >= 0) {
-      const cur = b.lootedRetailItems[idx]!
-      if ((cur.quantity ?? 1) > 1) {
-        b.lootedRetailItems[idx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
-      } else {
-        b.lootedRetailItems.splice(idx, 1)
-      }
-    }
-  }
-  consumeOne(itemA.id)
-  consumeOne(itemB.id)
+  b.consumeHeroInventoryUnit(itemA.id, 1)
+  b.consumeHeroInventoryUnit(itemB.id, 1)
 
+  const outOamod = resolveOamodItemCombatStats(b, { label: schematic.name })
+  const outProtoId = outOamod?.prototypeId
   const lowerOut = schematic.name.toLowerCase()
   const outType = /flintlock|revolver|rifle|cannon|gun|warbringer|sword|axe|staff|rod|grenade|cocktail|dynamite/.test(
     lowerOut,
@@ -2222,11 +2524,13 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
     ? 'Weapon'
     : /ring|chapeau|jacket|gauntlet|helmet|chainmail|platemail|eye gear/.test(lowerOut)
       ? 'Armor'
-      : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(
-            lowerOut,
-          )
-        ? 'Food'
-        : 'Generic'
+      : /bullets?|arrows?|charges?|fuel/i.test(lowerOut)
+        ? 'Ammo'
+        : /salve|restorer|cure|limiter|healing|drug|elixir|prowess|awareness|reflexes|marvel|energizer|revitalizer/.test(
+              lowerOut,
+            )
+          ? 'Food'
+          : 'Generic'
   const outputQty = resolveSchematicOutputQuantity(b.archiveSchematics, schematic.name, schematic.outputQuantity)
   const outId = `crafted:${schematic.id}`
   const existingOut = b.lootedRetailItems.find(i => i.id === outId || i.label.toLowerCase() === lowerOut)
@@ -2235,6 +2539,7 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
     b.lootedRetailItems[idx] = {
       ...existingOut,
       quantity: (existingOut.quantity ?? 1) + outputQty,
+      ...(outProtoId !== undefined && existingOut.prototypeId === undefined ? { prototypeId: outProtoId } : {}),
     }
   } else {
     b.lootedRetailItems.push({
@@ -2242,6 +2547,7 @@ export async function craftRetailOrBetaSchematic(b: AuthoritativeGuiBridge, sche
       label: schematic.name,
       quantity: outputQty,
       type: outType,
+      ...(outProtoId !== undefined ? { prototypeId: outProtoId } : {}),
     })
   }
   playWorldSfx(b, 'chest-open')

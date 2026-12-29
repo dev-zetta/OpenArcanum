@@ -164,12 +164,20 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
             ? botchedQuests
             : activeQuests
 
+      const pageOffset = Math.max(0, ctx.state.bookPageIndex) * 6
+      const clampOffset = (len: number): number => {
+        if (len <= 0) return 0
+        const maxPage = Math.max(0, Math.ceil(len / 6) - 1)
+        if (ctx.state.bookPageIndex > maxPage) ctx.state.bookPageIndex = maxPage
+        return ctx.state.bookPageIndex * 6
+      }
+      const qOffset = clampOffset(leftList.length)
       leftPageHtml =
         filterBarHtml +
         (leftList.length === 0
           ? `<p class="oa-book-muted">No ${ctx.state.questFilter === 'all' ? 'active' : ctx.state.questFilter} quests recorded yet.</p>`
           : leftList
-              .slice(0, 6)
+              .slice(qOffset, qOffset + 6)
               .map(q => {
                 const badge =
                   q.status === 'botched'
@@ -230,9 +238,15 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
           text: 'After I dragged myself from the wreckage of the zeppelin crash, I was approached by a monk of the Panarii religion. He seems to believe that I am the "Living One", the reincarnation of some deity of theirs.',
         },
       ]
+      const maxRumorPage = rumors.length > 0 ? Math.max(0, Math.ceil(rumors.length / 6) - 1) : 0
+      if (ctx.state.bookPageIndex > maxRumorPage) ctx.state.bookPageIndex = maxRumorPage
+      const rOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
         rumors.length > 0
-          ? rumors.map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`).join('')
+          ? rumors
+              .slice(rOffset, rOffset + 6)
+              .map(r => `<div class="oa-book-entry">${escapeHtml(r)}</div>`)
+              .join('')
           : defaultChronicles
               .map(c => `<div class="oa-book-entry"><strong>${c.date}</strong><p>${c.text}</p></div>`)
               .join('')
@@ -280,6 +294,9 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
       }
       const reps = [...new Set([...(snap?.actor.reputations ?? []), ...retailReps])]
       const totalKills = (snap?.actor.kills ?? 0) + ctx.retailKills
+      const maxRepPage = reps.length > 0 ? Math.max(0, Math.ceil(reps.length / 6) - 1) : 0
+      if (ctx.state.bookPageIndex > maxRepPage) ctx.state.bookPageIndex = maxRepPage
+      const repOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
         `<div class="oa-book-entry"><strong>Total Kills Recorded:</strong> ${totalKills}</div>` +
         (ctx.retailXpEarned > 0
@@ -287,7 +304,10 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
           : '') +
         `<h5 class="oa-book-subhdr" style="margin-top:6px">Earned Reputations (${reps.length})</h5>` +
         (reps.length > 0
-          ? reps.map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`).join('')
+          ? reps
+              .slice(repOffset, repOffset + 6)
+              .map(r => `<div class="oa-book-entry">★ ${escapeHtml(r)}</div>`)
+              .join('')
           : '<p class="oa-book-muted">No town reputations earned yet.</p>')
       const standings = ctx.factionStandings ?? []
       const factionEntriesHtml =
@@ -387,7 +407,9 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
         'Sole survivor of the IFS Zephyr crash in the mountains above Shrouded Hills.'
       leftPageHtml = `<div class="oa-book-entry"><strong>${escapeHtml(bgTitle)}</strong></div>
         <p class="oa-book-muted">${escapeHtml(bgDesc)}</p>`
-      rightPageHtml = `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
+      const canChooseInitialBg = snap?.actor.heroSelected !== true && (snap?.actor.level ?? 1) <= 1
+      rightPageHtml = canChooseInitialBg
+        ? `<h5 class="oa-book-subhdr">Choose / Apply Background</h5>
         <div class="oa-book-scroll" style="max-height:220px">
           ${ArcanumHudController.catalogs.backgrounds
             .slice(0, 8)
@@ -397,15 +419,24 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
             )
             .join('')}
         </div>`
+        : `<h5 class="oa-book-subhdr">Character Origin</h5>
+        <div class="oa-book-entry"><strong>Name:</strong> ${escapeHtml(ctx.heroName)}</div>
+        <div class="oa-book-entry"><strong>Race &amp; Gender:</strong> ${escapeHtml(snap?.actor.race ?? 'Human')} (${escapeHtml(snap?.actor.gender ?? 'male')}), Age ${snap?.actor.age ?? 20}</div>
+        <div class="oa-book-entry"><strong>Background:</strong> ${escapeHtml(bgTitle)}</div>
+        <p class="oa-book-muted" style="margin-top:6px">Character background is permanently established at character creation.</p>`
       break
     }
     case 'Keys':
     default: {
       const keys = ctx.getKeyringItems()
+      const maxKeyPage = keys.length > 0 ? Math.max(0, Math.ceil(keys.length / 6) - 1) : 0
+      if (ctx.state.bookPageIndex > maxKeyPage) ctx.state.bookPageIndex = maxKeyPage
+      const keyOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
         `<h5 class="oa-book-subhdr">Keyring (${keys.length})</h5>` +
         (keys.length > 0
           ? keys
+              .slice(keyOffset, keyOffset + 6)
               .map(
                 k =>
                   `<div class="oa-book-entry">🗝 <strong>${escapeHtml(k.label)}</strong> <span class="oa-book-muted">(Auto-Unlocks Doors/Chests)</span></div>`,

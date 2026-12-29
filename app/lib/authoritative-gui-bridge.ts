@@ -42,7 +42,11 @@ import {
   syncSpottedTrapMarkersAndDungeonLos,
   syncMaintainedSpellAura,
 } from './gui-bridge/actions/combat-vfx-overlay'
-import { resolveOamodItemCombatStats } from './gui-bridge/data/archive-prototype-catalog'
+import {
+  formatOamodItemExamineSummary,
+  resolveOamodItemCombatStats,
+  resolveOamodWeaponCombatProfile,
+} from './gui-bridge/data/archive-prototype-catalog'
 import {
   disposeWorldTargetOverlay,
   startWorldTargetOverlay,
@@ -474,6 +478,8 @@ export class AuthoritativeGuiBridge {
   readonly dialogueLocalFlags = new Map<string, Map<number, number>>()
   readonly metDialoguePaths = new Set<string>()
   readonly retailQuestStates = new Map<number, number>()
+  readonly npcReactions = new Map<string, number>()
+  lastDialogueJoinSucceeded = false
   retailScriptIndex: Map<number, string> | null = null
   retailStoryState = 0
   activeRetailMerchant: {
@@ -718,22 +724,29 @@ export class AuthoritativeGuiBridge {
     return mapStartingShopSnapItemImpl(this, it)
   }
 
-  consumeInventoryAmmo(ammoKind: 'bullet' | 'arrow'): { consumed: boolean; remaining: number } {
+  consumeInventoryAmmo(
+    ammoKind: 'bullet' | 'arrow' | 'charge' | 'fuel',
+    amount = 1,
+  ): { consumed: boolean; remaining: number } {
     const matchAmmo = (row: ItemRow) => {
-      const l = row.label.toLowerCase()
-      return ammoKind === 'bullet' ? /\bbullet/i.test(l) : /\barrow/i.test(l)
+      if (row.equippedSlot || row.id === '__pc_gold__') return false
+      const l = row.label.toLowerCase().trim()
+      if (
+        /\b(?:ring|sword|axe|staff|rod|gun|rifle|pistol|revolver|bow|armor|plate|chain|shield|helmet|gauntlet|boot|chapeau|jacket|schematic|manual)\b/.test(
+          l,
+        )
+      ) {
+        return false
+      }
+      if (ammoKind === 'bullet') return /\bbullets?\b/.test(l)
+      if (ammoKind === 'arrow') return /\barrows?\b/.test(l)
+      if (ammoKind === 'charge') return /\bcharges?\b|\bbatter(?:y|ies)\b|\bpower\s*cells?\b|\bcells?\b/.test(l)
+      return /\bfuel\b|\bgasoline\b|\bnapalm\b/.test(l)
     }
-    const lootIdx = this.lootedRetailItems.findIndex(matchAmmo)
-    if (lootIdx >= 0) {
-      const cur = this.lootedRetailItems[lootIdx]!
-      const q = cur.quantity ?? 1
-      if (q > 1) this.lootedRetailItems[lootIdx] = { ...cur, quantity: q - 1 }
-      else this.lootedRetailItems.splice(lootIdx, 1)
-    } else {
-      const shopItem = this.getUnifiedInventoryItems().find(r => r.id.startsWith('shop-start:') && matchAmmo(r))
-      if (!shopItem) return { consumed: false, remaining: 0 }
-      this.consumedShopQuantities.set(shopItem.id, (this.consumedShopQuantities.get(shopItem.id) ?? 0) + 1)
-    }
+    const need = Math.max(1, Math.trunc(amount))
+    const target = this.getUnifiedInventoryItems().find(matchAmmo)
+    if (!target) return { consumed: false, remaining: 0 }
+    this.consumeHeroInventoryUnit(target.id, need)
     const remaining = this.getUnifiedInventoryItems()
       .filter(matchAmmo)
       .reduce((sum, r) => sum + (r.quantity ?? 1), 0)
@@ -1590,6 +1603,16 @@ export class AuthoritativeGuiBridge {
       lastOutcome = await this.dispatchGameplay('allocate-skill', { skillId: state.skillId, delta: dir })
       if (!lastOutcome) break
     }
+    if (!lastOutcome) {
+      this.scheduleSync(0)
+      return {
+        ok: false,
+        skillId: state.skillId,
+        ranks: state.ranks,
+        training: state.training,
+        error: 'Skill allocation refused by authority',
+      }
+    }
     const updatedSnap = this.controller.viewModel.snapshot?.actor.skills[state.skillId]
     const nextRanks = updatedSnap?.ranks ?? Math.min(5, Math.max(0, state.ranks + dir * steps))
     this.localSkillRanks.set(state.skillId, nextRanks)
@@ -1599,7 +1622,7 @@ export class AuthoritativeGuiBridge {
     this.pushLog(`Trained ${state.label} (Rank ${nextRanks}/5).`)
     this.scheduleSync(0)
     return {
-      ok: Boolean(lastOutcome),
+      ok: true,
       skillId: state.skillId,
       ranks: nextRanks,
       training: updatedSnap?.training ?? state.training,
@@ -1613,10 +1636,16 @@ export class AuthoritativeGuiBridge {
     )
     if (maybeSkill) {
       const sk = await this.allocateSkill(maybeSkill.id, delta)
-      return { ok: sk.ok, statId: maybeSkill.id, delta }
+      return { ok: sk.ok, statId: maybeSkill.id, delta: sk.ok ? delta : 0 }
     }
-    await this.dispatchGameplay('allocate-attribute', { statId: norm, delta })
-    this.allocatedAttributeBonuses.set(norm, (this.allocatedAttributeBonuses.get(norm) ?? 0) + delta)
+    const outcome = await this.dispatchGameplay('allocate-attribute', { statId: norm, delta })
+    if (!outcome) {
+      this.scheduleSync(0)
+      return { ok: false, statId: norm, delta: 0 }
+    }
+    // `snapshot.actor.attributes` already incorporates authoritative attribute allocations;
+    // keep `allocatedAttributeBonuses` cleared so dialogue/perception/quest checks never double-count.
+    this.allocatedAttributeBonuses.delete(norm)
     this.scheduleSync(0)
     return { ok: true, statId: norm, delta }
   }
@@ -1650,8 +1679,9 @@ export class AuthoritativeGuiBridge {
     spellIdOrQuery: number | string,
     targetQuery?: string,
     destinationQuery?: string,
+    options?: { readonly viaScroll?: boolean },
   ) {
-    return castSpellOnWorldTargetImpl(this, spellIdOrQuery, targetQuery, destinationQuery)
+    return castSpellOnWorldTargetImpl(this, spellIdOrQuery, targetQuery, destinationQuery, options)
   }
 
   async cancelMaintainedSpell(instanceIdOrQuery?: string) {
@@ -1713,6 +1743,15 @@ export class AuthoritativeGuiBridge {
 
   estimateRetailItemBasePrice(item: ItemRow): number {
     const l = item.label.toLowerCase()
+    if (/^unidentified\b/i.test(item.label)) return 40
+    const oamod = resolveOamodItemCombatStats(this, item, this.controller.viewModel.aptitude)
+    if (oamod && oamod.worth !== null) {
+      if (oamod.worth <= 0) return 0
+      const dur = this.getItemDurability(item)
+      const condRatio =
+        dur && dur.maxCondition > 0 ? Math.max(0.1, Math.min(1, dur.condition / dur.maxCondition)) : 1
+      return Math.max(1, Math.round(oamod.worth * condRatio))
+    }
     if (item.id.includes('37CE6D7B') || l.includes('eye of kraka')) return 120000
     if (item.id.includes('6B6F22E4') || l.includes('falchion') || l.includes('kryggird')) return 25000
     if (item.id.includes('00696D0B') || l.includes('sword of mannox')) return 1800
@@ -1722,6 +1761,54 @@ export class AuthoritativeGuiBridge {
     if (/camera|passport|boot|key/.test(l)) return 50
     if (/salve|potion|wine|bread|stem|root|capacitor|filament|spring|steel/.test(l)) return 25
     return 35
+  }
+
+  resolveItemWeight(item: { readonly id?: string; readonly label: string; readonly prototypeId?: number; readonly weight?: number }): number {
+    if (typeof item.weight === 'number' && Number.isFinite(item.weight) && item.weight > 0) return item.weight
+    if (/gold|coin/i.test(item.label)) return 0
+    const oamod = resolveOamodItemCombatStats(this, item, this.controller.viewModel.aptitude)
+    if (oamod && typeof oamod.weight === 'number' && oamod.weight >= 0) return oamod.weight
+    return 10
+  }
+
+  describeItemStats(
+    item: { readonly id: string; readonly label: string; readonly prototypeId?: number; readonly quantity?: number; readonly type?: string },
+    priceLabel?: string,
+  ): { readonly statsLine: string; readonly tooltip: string } {
+    const dur = this.getItemDurability(item)
+    return formatOamodItemExamineSummary(this, item, {
+      wearerAptitude: this.controller.viewModel.aptitude,
+      condition: dur,
+      priceLabel,
+    })
+  }
+
+  /**
+   * Consumes `count` units of an unequipped hero inventory item across all three
+   * backing stores (`lootedRetailItems`, `snapshot.actor.inventory`, and native ECS `latestInventory`).
+   */
+  consumeHeroInventoryUnit(itemId: string, count = 1): void {
+    const qtyToRemove = Math.max(1, Math.trunc(count))
+    const lootIdx = this.lootedRetailItems.findIndex(i => i.id === itemId)
+    if (lootIdx >= 0) {
+      const cur = this.lootedRetailItems[lootIdx]!
+      const rem = (cur.quantity ?? 1) - qtyToRemove
+      if (rem > 0) {
+        this.lootedRetailItems[lootIdx] = { ...cur, quantity: rem }
+      } else {
+        this.lootedRetailItems.splice(lootIdx, 1)
+      }
+      return
+    }
+    const unified = this.getUnifiedInventoryItems().find(i => i.id === itemId)
+    const prevConsumed = this.consumedShopQuantities.get(itemId) ?? 0
+    this.consumedShopQuantities.set(itemId, prevConsumed + qtyToRemove)
+    if (!unified || (unified.quantity ?? 1) <= qtyToRemove) {
+      this.droppedInventoryItemIds.add(itemId)
+    }
+    if (this.selectedInventoryItemId === itemId && (!unified || (unified.quantity ?? 1) <= qtyToRemove)) {
+      this.selectedInventoryItemId = null
+    }
   }
 
   openRetailBarter(
@@ -2438,19 +2525,27 @@ export class AuthoritativeGuiBridge {
 
   bindEntryToQuickslot(kind: 'spell' | 'schematic' | 'item' | 'skill', targetId: string, name: string): void {
     const idx = this.assignSlotIndex
+    const cleanName = name.trim().slice(0, 48)
     this.controller.assignHotbarSlot(idx, {
       kind,
       targetId,
-      label: name.slice(0, 6),
+      label: cleanName,
     })
-    this.pushLog(`Bound ${name} to Quickslot ${idx === 9 ? 0 : idx + 1}.`)
+    this.pushLog(`Bound ${cleanName} to Quickslot ${idx === 9 ? 0 : idx + 1}.`)
     this.assignSlotIndex = (idx + 1) % 10
     this.scheduleSync(0)
   }
 
   currentDisciplineSchematics() {
     const all = ArcanumHudController.catalogs.schematics.filter(s => s.primaryDiscipline === this.selectedDiscipline)
-    return all.filter(s => s.source === this.selectedSchematicType)
+    const byType = all.filter(s => s.source === this.selectedSchematicType)
+    const snap = this.controller.viewModel.snapshot
+    if (this.selectedSchematicType === 'learned') {
+      const learnedDegrees = snap?.actor.disciplines[this.selectedDiscipline] ?? 0
+      return byType.filter(sc => (sc.degree ?? 1) <= learnedDegrees)
+    }
+    const knownFound = new Set<string>([...this.learnedFoundSchematicIds, ...(snap?.actor.knownSchematics ?? [])])
+    return byType.filter(sc => knownFound.has(sc.id))
   }
 
   getPortraitAssetUrl(big = false): string | null {
@@ -2831,6 +2926,7 @@ export class AuthoritativeGuiBridge {
       bindPartyMemberSwitcher: host => this.bindPartyMemberSwitcher(host),
       computeCompanionWeaponBonus: name => this.computeCompanionWeaponBonus(name),
       computeEncumbranceStatus: (stone, st) => this.computeEncumbranceStatus(stone, st),
+      describeItemStats: (item, priceLabel) => this.describeItemStats(item, priceLabel),
       enrichItemLabel: (raw, proto, entId) => this.enrichItemLabel(raw, proto, entId),
       ensureCompanionGearInitialized: name => this.ensureCompanionGearInitialized(name),
       gambleWithNpc: (wager, opts) => this.gambleWithNpc(wager, opts),
@@ -2846,7 +2942,10 @@ export class AuthoritativeGuiBridge {
       pushLog: msg => this.pushLog(msg),
       resolveCanonicalCompanionName: name => this.resolveCanonicalCompanionName(name),
       resolveCompanionProfile: name => this.resolveCompanionProfile(name),
+      resolveItemCombatStats: (item, apt) => resolveOamodItemCombatStats(this, item, apt),
       resolveItemVisual: item => this.resolveItemVisual(item),
+      resolveItemWeight: item => this.resolveItemWeight(item),
+      resolveWeaponCombatProfile: (item, apt) => resolveOamodWeaponCombatProfile(this, item, apt),
       scheduleSync: delayMs => this.scheduleSync(delayMs),
       useNpcService: (service, opts) => this.useNpcService(service, opts),
       useOrEquipInventoryItem: itemQuery => this.useOrEquipInventoryItem(itemQuery),
@@ -2885,8 +2984,13 @@ export class AuthoritativeGuiBridge {
       controller: this.controller,
       latestCharacter: this.latestCharacter,
       heroIdentity: this.heroIdentity,
+      pcAlignment: this.pcAlignment,
       activeInjuries: this.activeInjuries,
       activeTimedBuffs: this.activeTimedBuffs,
+      activeTonicBuffs: this.activeTonicBuffs,
+      extraCarriedStone: this.extraCarriedStone,
+      localEquippedSlots: this.localEquippedSlots,
+      latestInventory: this.latestInventory,
       archiveSchematics: this.archiveSchematics,
       completedPaganAltars: this.completedPaganAltars,
       recruitedFollowerOrders: this.recruitedFollowerOrders,
@@ -2920,6 +3024,7 @@ export class AuthoritativeGuiBridge {
       bindPartyMemberSwitcher: host => this.bindPartyMemberSwitcher(host),
       castSpellOnWorldTarget: (sp, t, d) => this.castSpellOnWorldTarget(sp, t, d),
       computeCompanionWeaponBonus: name => this.computeCompanionWeaponBonus(name),
+      computeEncumbranceStatus: (stone, cap) => this.computeEncumbranceStatus(stone, cap),
       ensureCompanionGearInitialized: name => this.ensureCompanionGearInitialized(name),
       getEffectiveSkillState: id => this.getEffectiveSkillState(id),
       getPortraitAssetUrl: small => this.getPortraitAssetUrl(small),
@@ -2929,6 +3034,8 @@ export class AuthoritativeGuiBridge {
       renderPartyMemberSwitcherHtml: () => this.renderPartyMemberSwitcherHtml(),
       resolveCanonicalCompanionName: name => this.resolveCanonicalCompanionName(name),
       resolveCompanionProfile: name => this.resolveCompanionProfile(name),
+      resolveItemCombatStats: (item, apt) => resolveOamodItemCombatStats(this, item, apt),
+      resolveItemWeight: item => this.resolveItemWeight(item),
       resolveNpcPortraitUrl: (name, fallback) => this.resolveNpcPortraitUrl(name, fallback),
       resolveSpellIconUrl: (college, tier) => this.resolveSpellIconUrl(college, tier),
       scheduleSync: delayMs => this.scheduleSync(delayMs),

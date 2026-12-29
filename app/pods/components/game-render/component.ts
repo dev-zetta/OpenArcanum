@@ -616,7 +616,7 @@ class GameRender extends Component {
   }
   @computed('shopCartIds.[]', 'chargenRemainingGold', 'chargenSpentWeight', 'heroInitialStats')
   get chargenShopRows() {
-    const maxWeight = Math.max(100, (this.heroInitialStats.st ?? 8) * 50)
+    const maxWeight = Math.max(300, (this.heroInitialStats.st ?? 8) * 500)
     return STARTING_SHOP_CATALOG.map(item => {
       const count = this.shopCartIds.filter(id => id === item.itemId).length
       const canAdd =

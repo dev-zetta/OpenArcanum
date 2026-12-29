@@ -1634,7 +1634,7 @@ export function executeExtendedRpgCommand(
         existing.readCount += 1
       } else {
         list.push({ id: docId, kind: docKind, title, readCount: 1, unlockedLocation })
-        if (firstReadXp > 0) actor.experiencePoints += firstReadXp
+        if (firstReadXp > 0) advanceActorExperience(actor, firstReadXp)
         if (unlockedLocation && !actor.discoveredLocations.includes(unlockedLocation)) {
           actor.discoveredLocations = [...actor.discoveredLocations, unlockedLocation]
         }

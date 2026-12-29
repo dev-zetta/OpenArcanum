@@ -74,10 +74,18 @@ export function matchesAmmoInventoryLabel(
   ammoKind: 'bullet' | 'arrow' | 'charge' | 'fuel',
   label: string,
 ): boolean {
-  if (ammoKind === 'bullet') return /\bbullet/i.test(label)
-  if (ammoKind === 'arrow') return /\barrow/i.test(label)
-  if (ammoKind === 'charge') return /\bcharge|battery|cell/i.test(label)
-  return /\bfuel|gasoline|napalm/i.test(label)
+  const l = label.toLowerCase().trim()
+  if (
+    /\b(?:ring|sword|axe|staff|rod|gun|rifle|pistol|revolver|bow|armor|plate|chain|shield|helmet|gauntlet|boot|chapeau|jacket|schematic|manual)\b/.test(
+      l,
+    )
+  ) {
+    return false
+  }
+  if (ammoKind === 'bullet') return /\bbullets?\b/.test(l)
+  if (ammoKind === 'arrow') return /\barrows?\b/.test(l)
+  if (ammoKind === 'charge') return /\bcharges?\b|\bbatter(?:y|ies)\b|\bpower\s*cells?\b|\bcells?\b/.test(l)
+  return /\bfuel\b|\bgasoline\b|\bnapalm\b/.test(l)
 }
 
 /**

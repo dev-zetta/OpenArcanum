@@ -193,6 +193,27 @@ export async function saveCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
     epilogueCompleted: b.epilogueCompleted,
     epilogueEndingId: b.epilogueEndingId,
     openingVirgilTriggered: b.openingVirgilTriggered,
+    pcAlignment: b.pcAlignment,
+    portraitOverride: b.portraitOverride,
+    hotbar: b.controller.viewModel.hotbar.map(slot => ({
+      kind: slot.kind,
+      targetId: slot.targetId,
+      label: slot.label,
+    })),
+    npcReactions: [...b.npcReactions.entries()],
+    droppedInventoryItemIds: [...b.droppedInventoryItemIds],
+    droppedWorldItems: [...b.droppedWorldItems.entries()].map(([id, entry]) => [
+      id,
+      { id: entry.id, item: { ...entry.item }, weight: entry.weight, tile: [entry.tile[0], entry.tile[1]] },
+    ]),
+    customFieldNotes: [...b.customFieldNotes],
+    activeInjuries: b.activeInjuries.map(inj => ({ ...inj })),
+    recordedScars: [...b.recordedScars],
+    poisonLevel: b.poisonLevel,
+    activeTimedBuffs: b.activeTimedBuffs.map(tb => ({ ...tb })),
+    activeTonicBuffs: b.activeTonicBuffs.map(tb => ({ ...tb })),
+    summonedAllies: b.summonedAllies.map(ally => ({ ...ally })),
+    retailCombatStats: [...b.retailCombatStats.entries()].map(([id, st]) => [id, { hp: st.hp, maxHp: st.maxHp }]),
   }
   b.campaignSlotMemory.set(slot, payload)
   if (typeof localStorage !== 'undefined') {
@@ -327,7 +348,11 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
   if (Array.isArray(payload.recruitedFollowerOrders)) {
     b.recruitedFollowerOrders.clear()
     for (const pair of payload.recruitedFollowerOrders) {
-      if (Array.isArray(pair) && typeof pair[0] === 'string' && (pair[1] === 'follow' || pair[1] === 'wait')) {
+      if (
+        Array.isArray(pair) &&
+        typeof pair[0] === 'string' &&
+        (pair[1] === 'follow' || pair[1] === 'wait' || pair[1] === 'back-off')
+      ) {
         b.recruitedFollowerOrders.set(pair[0], pair[1])
       }
     }
@@ -539,6 +564,107 @@ export async function loadCampaignSlot(b: AuthoritativeGuiBridge, rawSlot: strin
   if (typeof payload.retailXpEarned === 'number') b.retailXpEarned = payload.retailXpEarned
   if (typeof payload.epilogueCompleted === 'boolean') b.epilogueCompleted = payload.epilogueCompleted
   b.epilogueEndingId = typeof payload.epilogueEndingId === 'string' ? payload.epilogueEndingId : null
+  if (typeof payload.pcAlignment === 'number' && Number.isFinite(payload.pcAlignment)) {
+    b.pcAlignment = Math.max(-100, Math.min(100, Math.round(payload.pcAlignment)))
+  }
+  if (payload.portraitOverride === null || typeof payload.portraitOverride === 'string') {
+    b.portraitOverride = payload.portraitOverride
+  }
+  if (Array.isArray(payload.hotbar)) {
+    for (let i = 0; i < 10; i++) {
+      const rawSlot = payload.hotbar[i] as { kind?: string; targetId?: string | null; label?: string } | undefined
+      const kind =
+        rawSlot?.kind === 'spell' ||
+        rawSlot?.kind === 'schematic' ||
+        rawSlot?.kind === 'item' ||
+        rawSlot?.kind === 'skill'
+          ? rawSlot.kind
+          : 'empty'
+      b.controller.assignHotbarSlot(i, {
+        kind,
+        targetId: kind === 'empty' ? null : (typeof rawSlot?.targetId === 'string' ? rawSlot.targetId : null),
+        label: kind === 'empty' ? '' : (typeof rawSlot?.label === 'string' ? rawSlot.label : ''),
+      })
+    }
+  }
+  if (Array.isArray(payload.npcReactions)) {
+    b.npcReactions.clear()
+    for (const pair of payload.npcReactions) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'number') {
+        b.npcReactions.set(pair[0], pair[1])
+      }
+    }
+  }
+  if (Array.isArray(payload.droppedInventoryItemIds)) {
+    b.droppedInventoryItemIds.clear()
+    for (const id of payload.droppedInventoryItemIds) {
+      if (typeof id === 'string') b.droppedInventoryItemIds.add(id)
+    }
+  }
+  if (Array.isArray(payload.droppedWorldItems)) {
+    b.droppedWorldItems.clear()
+    for (const pair of payload.droppedWorldItems) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+        const d = pair[1] as { id?: string; item?: ItemRow; weight?: number; tile?: readonly [number, number] }
+        if (d.item && Array.isArray(d.tile) && typeof d.tile[0] === 'number' && typeof d.tile[1] === 'number') {
+          b.droppedWorldItems.set(pair[0], {
+            id: String(d.id ?? pair[0]),
+            item: { ...d.item },
+            weight: typeof d.weight === 'number' ? d.weight : 10,
+            tile: [d.tile[0], d.tile[1]],
+          })
+        }
+      }
+    }
+  }
+  if (Array.isArray(payload.customFieldNotes)) {
+    b.customFieldNotes.splice(
+      0,
+      b.customFieldNotes.length,
+      ...payload.customFieldNotes.filter((x): x is string => typeof x === 'string'),
+    )
+  }
+  if (Array.isArray(payload.activeInjuries)) {
+    b.activeInjuries.splice(0, b.activeInjuries.length, ...(payload.activeInjuries as typeof b.activeInjuries))
+  }
+  if (Array.isArray(payload.recordedScars)) {
+    b.recordedScars.splice(
+      0,
+      b.recordedScars.length,
+      ...payload.recordedScars.filter((x): x is string => typeof x === 'string'),
+    )
+  }
+  if (typeof payload.poisonLevel === 'number' && Number.isFinite(payload.poisonLevel)) {
+    b.poisonLevel = Math.max(0, Math.round(payload.poisonLevel))
+  }
+  if (Array.isArray(payload.activeTimedBuffs)) {
+    b.activeTimedBuffs = (payload.activeTimedBuffs as typeof b.activeTimedBuffs).map(tb => ({ ...tb }))
+  }
+  if (Array.isArray(payload.activeTonicBuffs)) {
+    b.activeTonicBuffs.splice(
+      0,
+      b.activeTonicBuffs.length,
+      ...(payload.activeTonicBuffs as typeof b.activeTonicBuffs).map(tb => ({ ...tb })),
+    )
+  }
+  if (Array.isArray(payload.summonedAllies)) {
+    b.summonedAllies.splice(
+      0,
+      b.summonedAllies.length,
+      ...(payload.summonedAllies as typeof b.summonedAllies).map(a => ({ ...a })),
+    )
+  }
+  if (Array.isArray(payload.retailCombatStats)) {
+    b.retailCombatStats.clear()
+    for (const pair of payload.retailCombatStats) {
+      if (Array.isArray(pair) && typeof pair[0] === 'string' && pair[1] && typeof pair[1] === 'object') {
+        const st = pair[1] as { hp?: number; maxHp?: number }
+        if (typeof st.hp === 'number' && typeof st.maxHp === 'number') {
+          b.retailCombatStats.set(pair[0], { hp: st.hp, maxHp: st.maxHp })
+        }
+      }
+    }
+  }
   // Never replay the new-game Crash Site opening Virgil cutscene after loading a saved game
   b.openingVirgilTriggered = true
   b.activeRetailDialogue = null

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { resolveOamodItemCombatStats, resolveOamodWeaponCombatProfile } from '../data/archive-prototype-catalog'
+import { evaluateArmorSizeCompatibility, resolveTwoHandedShieldConflict } from './oracle-equipment-rules'
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import type { GameplaySnapshot, BetaWorldTargetInfo } from '@openarcanum/agate/browser'
 import type { EquipmentSlot, ItemRow } from '../../../types/runtime'
@@ -1237,7 +1239,43 @@ export async function manageFollowerGear(
           const fromPack = pack[inPackIdx]!
           const slot = b.inferEquipmentSlot(fromPack)
           if (!slot) return { ok: false, action, follower: followerName, error: `${fromPack.label} cannot be equipped` }
+          const fProf = b.resolveCompanionProfile(followerName)
+          const itemStats = resolveOamodItemCombatStats(b, fromPack, fProf.aptitude)
+          if (slot === 'torso') {
+            const sz = evaluateArmorSizeCompatibility(fProf.race, fromPack.label, itemStats?.armorBodySize)
+            if (!sz.compatible) {
+              const msg = `${followerName}: ${sz.reason ?? `${fromPack.label} does not fit ${fProf.race}!`}`
+              b.pushLog(msg)
+              b.scheduleSync(0)
+              return { ok: false, action, follower: followerName, error: msg }
+            }
+          }
+          const eqWpn = equipped.get('weapon')
+          const curWpnTwoHanded = eqWpn ? resolveOamodWeaponCombatProfile(b, eqWpn, fProf.aptitude).twoHanded : false
+          const nextTwoHanded = slot === 'weapon' ? resolveOamodWeaponCombatProfile(b, fromPack, fProf.aptitude).twoHanded : null
+          const conflict = resolveTwoHandedShieldConflict({
+            equippingSlot: slot,
+            equippingLabel: fromPack.label,
+            currentWeaponLabel: eqWpn?.label ?? null,
+            hasShieldEquipped: equipped.has('shield'),
+            explicitEquippingTwoHanded: nextTwoHanded,
+            explicitCurrentWeaponTwoHanded: eqWpn ? curWpnTwoHanded : null,
+          })
           pack.splice(inPackIdx, 1)
+          if (conflict.unequipShield) {
+            const sh = equipped.get('shield')
+            if (sh) {
+              equipped.delete('shield')
+              pack.push({ ...sh, equippedSlot: undefined })
+            }
+          }
+          if (conflict.unequipWeapon) {
+            const wp = equipped.get('weapon')
+            if (wp) {
+              equipped.delete('weapon')
+              pack.push({ ...wp, equippedSlot: undefined })
+            }
+          }
           const prevEq = equipped.get(slot)
           if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
           equipped.set(slot, { ...fromPack, equippedSlot: slot })
@@ -1263,21 +1301,50 @@ export async function manageFollowerGear(
       }
     }
 
-    // Remove 1 unit from hero inventory
-    const lootIdx = b.lootedRetailItems.findIndex(i => i.id === target.id)
-    if (lootIdx >= 0) {
-      const cur = b.lootedRetailItems[lootIdx]!
-      if ((cur.quantity ?? 1) > 1) {
-        b.lootedRetailItems[lootIdx] = { ...cur, quantity: (cur.quantity ?? 1) - 1 }
-      } else {
-        b.lootedRetailItems.splice(lootIdx, 1)
+    const slot = action === 'equip' ? b.inferEquipmentSlot(target) : null
+    if (slot) {
+      const fProf = b.resolveCompanionProfile(followerName)
+      const itemStats = resolveOamodItemCombatStats(b, target, fProf.aptitude)
+      if (slot === 'torso') {
+        const sz = evaluateArmorSizeCompatibility(fProf.race, target.label, itemStats?.armorBodySize)
+        if (!sz.compatible) {
+          const msg = `${followerName}: ${sz.reason ?? `${target.label} does not fit ${fProf.race}!`}`
+          b.pushLog(msg)
+          b.scheduleSync(0)
+          return { ok: false, action, follower: followerName, error: msg }
+        }
       }
-    } else if (target.id.startsWith('shop-start:')) {
-      b.consumedShopQuantities.set(target.id, (b.consumedShopQuantities.get(target.id) ?? 0) + 1)
+      const eqWpn = equipped.get('weapon')
+      const curWpnTwoHanded = eqWpn ? resolveOamodWeaponCombatProfile(b, eqWpn, fProf.aptitude).twoHanded : false
+      const nextTwoHanded = slot === 'weapon' ? resolveOamodWeaponCombatProfile(b, target, fProf.aptitude).twoHanded : null
+      const conflict = resolveTwoHandedShieldConflict({
+        equippingSlot: slot,
+        equippingLabel: target.label,
+        currentWeaponLabel: eqWpn?.label ?? null,
+        hasShieldEquipped: equipped.has('shield'),
+        explicitEquippingTwoHanded: nextTwoHanded,
+        explicitCurrentWeaponTwoHanded: eqWpn ? curWpnTwoHanded : null,
+      })
+      if (conflict.unequipShield) {
+        const sh = equipped.get('shield')
+        if (sh) {
+          equipped.delete('shield')
+          pack.push({ ...sh, equippedSlot: undefined })
+        }
+      }
+      if (conflict.unequipWeapon) {
+        const wp = equipped.get('weapon')
+        if (wp) {
+          equipped.delete('weapon')
+          pack.push({ ...wp, equippedSlot: undefined })
+        }
+      }
     }
 
+    // Remove 1 unit from hero inventory across all backing stores (looted, starter, shop, native)
+    b.consumeHeroInventoryUnit(target.id, 1)
+
     const transferred: ItemRow = { ...target, quantity: 1, equippedSlot: undefined }
-    const slot = action === 'equip' ? b.inferEquipmentSlot(transferred) : null
     if (slot) {
       const prevEq = equipped.get(slot)
       if (prevEq) pack.push({ ...prevEq, equippedSlot: undefined })
@@ -1392,12 +1459,31 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
   if (cached) return cached
   const rec = ent as {
     base?: { type?: string }
-    critter?: { inventory?: readonly { id: string; slot?: number }[] }
+    Base?: { type?: string }
+    critter?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
+    Critter?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
     container?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
+    Container?: { inventory?: readonly { id: string; slot?: number }[]; inventorySource?: number }
   }
   const items: ItemRow[] = []
-  const entities = (b.client as unknown as { world?: { entityManager?: { entities?: Map<string, unknown> } } }).world
-    ?.entityManager?.entities
+  const em = (
+    b.client as unknown as {
+      world?: {
+        entityManager?: {
+          entities?: Map<string, unknown>
+          prototypes?: Map<
+            string,
+            {
+              readonly base?: { readonly type?: string; readonly descIndex?: number; readonly nameIndex?: number }
+              readonly ammo?: { readonly quantity?: number }
+            }
+          >
+        }
+      }
+    }
+  ).world?.entityManager
+  const entities = em?.entities
+  const protos = em?.prototypes
   const byPath = new Map<string, unknown>()
   if (entities && typeof entities.values === 'function') {
     for (const e of entities.values()) {
@@ -1406,19 +1492,44 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
       if (er?.id) byPath.set(er.id, e)
     }
   }
-  const listed = rec.critter?.inventory ?? rec.container?.inventory ?? []
+  const listed =
+    rec.critter?.inventory ??
+    rec.Critter?.inventory ??
+    rec.container?.inventory ??
+    rec.Container?.inventory ??
+    []
   for (const entry of listed) {
     const child = byPath.get(entry.id) as
       | {
           base?: { type?: string; prototype?: number }
+          Base?: { type?: string; prototype?: number }
           gold?: { quantity?: number }
+          Gold?: { quantity?: number }
           ammo?: { quantity?: number }
+          Ammo?: { quantity?: number }
         }
       | undefined
-    const proto = child?.base?.prototype
+    if (!child && entry.id.startsWith('ShopMap/')) {
+      // Child item lives in off-map `ShopMap/` inside `arcanum-maps.oamod`; let `inventorySource` populate below
+      // or async ShopMap hydration replace it.
+      continue
+    }
+    const proto = child?.base?.prototype ?? child?.Base?.prototype
+    const protoRec = proto !== undefined ? protos?.get(String(proto)) : undefined
     const idLower = entry.id.toLowerCase()
-    const type = child?.base?.type ?? (idLower.includes('6b6f22e4') ? 'Weapon' : 'Generic')
-    const qty = type === 'Gold' ? (child?.gold?.quantity ?? 1) : type === 'Ammo' ? (child?.ammo?.quantity ?? 1) : 1
+    const pathTypeMatch = /\/(Weapon|Armor|Ammo|Food|Scroll|Written|Key|Gold|Generic)\//i.exec(entry.id)
+    const type =
+      child?.base?.type ??
+      child?.Base?.type ??
+      protoRec?.base?.type ??
+      pathTypeMatch?.[1] ??
+      (idLower.includes('6b6f22e4') ? 'Weapon' : 'Generic')
+    const qty =
+      type === 'Gold'
+        ? (child?.gold?.quantity ?? child?.Gold?.quantity ?? 1)
+        : type === 'Ammo'
+          ? (child?.ammo?.quantity ?? child?.Ammo?.quantity ?? protoRec?.ammo?.quantity ?? 20)
+          : 1
     const label = child ? b.resolveEntityDisplayName(child) : b.enrichItemLabel(type, proto, entry.id)
     items.push({
       id: entry.id,
@@ -1428,7 +1539,12 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
       ...(proto !== undefined ? { prototypeId: proto } : {}),
     })
   }
-  const invSrc = rec.container?.inventorySource ?? 0
+  const invSrc =
+    rec.container?.inventorySource ??
+    rec.Container?.inventorySource ??
+    rec.critter?.inventorySource ??
+    rec.Critter?.inventorySource ??
+    0
   if (items.length === 0 && invSrc > 0) {
     const recipe = b.retailInvenSources[String(invSrc)]
     if (recipe) {
@@ -1436,35 +1552,73 @@ export function buildRetailEntityLoot(b: AuthoritativeGuiBridge, ent: unknown, s
       for (let i = 0; i < sourceId.length; i++) {
         hash = Math.imul(hash ^ sourceId.charCodeAt(i), 16777619) >>> 0
       }
-      const nextRoll = () => {
+      const nextRoll = (mod = 100) => {
         hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0
-        return hash % 100
+        return mod > 0 ? hash % mod : 0
+      }
+      if (recipe.gold && (recipe.gold[0] > 0 || recipe.gold[1] > 0)) {
+        const gMin = Math.max(0, Math.min(recipe.gold[0], recipe.gold[1]))
+        const gMax = Math.max(gMin, recipe.gold[1])
+        const gAmt = gMin + nextRoll(Math.max(1, gMax - gMin + 1))
+        if (gAmt > 0) {
+          items.push({
+            id: `${sourceId}#gold`,
+            label: 'Gold Coins',
+            quantity: gAmt,
+            type: 'Gold',
+            prototypeId: 4000,
+          })
+        }
+      }
+      const spawnItemFromProto = (protoId: number, idx: number): void => {
+        const protoRec = protos?.get(String(protoId))
+        const itemType = protoRec?.base?.type ?? 'Generic'
+        const label = b.enrichItemLabel(undefined, protoId)
+        const unitQty = itemType === 'Ammo' ? Math.max(1, protoRec?.ammo?.quantity ?? 20) : 1
+        const canStack = itemType === 'Ammo' || itemType === 'Food' || itemType === 'Scroll' || itemType === 'Generic'
+        if (canStack) {
+          const existing = items.find(it => it.prototypeId === protoId && it.type === itemType)
+          if (existing) {
+            const exIdx = items.indexOf(existing)
+            items[exIdx] = { ...existing, quantity: (existing.quantity ?? 1) + unitQty }
+            return
+          }
+        }
+        items.push({
+          id: `${sourceId}#spawn-${idx}-${protoId}`,
+          label,
+          quantity: unitQty,
+          type: itemType,
+          prototypeId: protoId,
+        })
       }
       for (let idx = 0; idx < recipe.items.length; idx++) {
         const spec = recipe.items[idx]!
-        if (nextRoll() < spec.chance) {
-          const protoId = spec.prototype + 20
-          const label = b.resolveRetailDescription(spec.prototype, protoId, 'Supply')
-          items.push({
-            id: `${sourceId}#spawn-${idx}-${protoId}`,
-            label,
-            quantity: 1,
-            type: 'Generic',
-            prototypeId: protoId,
-          })
-          if (items.length >= 6) break
+        // Recover first-entry merchant gold ranges `{minGold, maxGold}` that had `maxGold >= 1000`
+        if (idx === 0 && spec.prototype < 5000 && !protos?.has(String(spec.prototype)) && spec.chance >= 50) {
+          const gMin = Math.min(spec.chance, spec.prototype)
+          const gMax = Math.max(spec.chance, spec.prototype)
+          const gAmt = gMin + nextRoll(Math.max(1, gMax - gMin + 1))
+          if (!items.some(i => i.type === 'Gold')) {
+            items.push({
+              id: `${sourceId}#gold`,
+              label: 'Gold Coins',
+              quantity: gAmt,
+              type: 'Gold',
+              prototypeId: 4000,
+            })
+          }
+          continue
+        }
+        if (nextRoll(100) < spec.chance) {
+          spawnItemFromProto(spec.prototype, idx)
+          if (items.length >= 48) break
         }
       }
-      if (items.length === 0 && recipe.items.length > 0) {
-        const first = recipe.items[0]!
-        const protoId = first.prototype + 20
-        items.push({
-          id: `${sourceId}#spawn-0-${protoId}`,
-          label: b.resolveRetailDescription(first.prototype, protoId, 'Supply'),
-          quantity: 1,
-          type: 'Generic',
-          prototypeId: protoId,
-        })
+      if (!items.some(i => i.type !== 'Gold') && recipe.items.length > 0) {
+        const fallbackSpec =
+          recipe.items.find(s => protos?.has(String(s.prototype)) || s.prototype >= 6000) ?? recipe.items[0]!
+        spawnItemFromProto(fallbackSpec.prototype, 0)
       }
     }
   }

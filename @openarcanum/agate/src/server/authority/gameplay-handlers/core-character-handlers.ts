@@ -111,6 +111,7 @@ import {
   type BetaExtendedCampaignCheckpoint,
 } from '../gameplay-handlers/extended-checkpoint'
 
+import { getActiveExtendedRules } from '../../../shared/editor/ExtendedModdableRulesCatalog'
 import type GameplayRuntime from '../GameplayRuntime'
 import {
   type BetaCommandContext,
@@ -133,6 +134,38 @@ import {
   toProtocolCombatMode,
   trainingTierToNumber,
 } from '../GameplayRuntime'
+
+const TECH_APTITUDE_SKILLS: ReadonlySet<string> = new Set(['repair', 'firearms', 'pick-locks', 'disarm-traps'])
+
+function snapshotActorProgressionFloor(actor: ActorSessionRecord): void {
+  actor.baselineAttributes = { ...actor.attributes }
+  actor.baselineSkills = Object.fromEntries(
+    Object.entries(actor.skills).map(([k, v]) => [k, v?.ranks ?? 0]),
+  )
+}
+
+function syncActorDerivedPools(actor: ActorSessionRecord, rt: GameplayRuntime): void {
+  const allocDerived =
+    rt._heroDerivedStats(actor) ??
+    deriveCreatedStats(
+      Object.fromEntries(ATTRIBUTE_IDS.map(id => [id, clampInt(actor.attributes[id] ?? 8, 1, 26)])) as Attributes,
+      Math.max(1, actor.level),
+    )
+  const targetMaxHp = Math.max(
+    1,
+    allocDerived.maxHealth + 4 * (actor.purchasedHpPoints ?? 0) + (actor.bonusMaxHp ?? 0),
+  )
+  const targetMaxFt = Math.max(
+    1,
+    allocDerived.maxFatigue + 4 * (actor.purchasedFatiguePoints ?? 0) + (actor.bonusMaxFatigue ?? 0),
+  )
+  const allocHpDelta = targetMaxHp - actor.maxHitPoints
+  const allocFtDelta = targetMaxFt - actor.maxFatigue
+  actor.maxHitPoints = targetMaxHp
+  actor.maxFatigue = targetMaxFt
+  actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + allocHpDelta))
+  actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + allocFtDelta))
+}
 
 export function executeCoreCharacterCommand(
   type: BetaCommandType,
@@ -247,12 +280,13 @@ export function executeCoreCharacterCommand(
         ATTRIBUTE_IDS.map(id => [id, (actor.attributes[id] ?? 8) - (worldAttributes[id] ?? 8)]),
       )
       actor.heroSelected = true
+      snapshotActorProgressionFloor(actor)
       const derived = rt._heroDerivedStats(actor)
       if (derived) {
-        actor.maxHitPoints = derived.maxHealth
-        actor.hitPoints = derived.maxHealth
-        actor.maxFatigue = derived.maxFatigue
-        actor.fatiguePoints = derived.maxFatigue
+        actor.maxHitPoints = derived.maxHealth + 4 * (actor.purchasedHpPoints ?? 0) + (actor.bonusMaxHp ?? 0)
+        actor.hitPoints = actor.maxHitPoints
+        actor.maxFatigue = derived.maxFatigue + 4 * (actor.purchasedFatiguePoints ?? 0) + (actor.bonusMaxFatigue ?? 0)
+        actor.fatiguePoints = actor.maxFatigue
       }
       return {
         ok: true,
@@ -284,6 +318,8 @@ export function executeCoreCharacterCommand(
       actor.gender = gender
       actor.presetId = presetId
       rt._applyBackgroundEffects(actor, bg, { gold: true })
+      snapshotActorProgressionFloor(actor)
+      syncActorDerivedPools(actor, rt)
       rt._touched = true
       return {
         ok: true,
@@ -312,7 +348,7 @@ export function executeCoreCharacterCommand(
           ? (raw.itemIds as string[])
           : null
       if (!itemIds) return { ok: false, code: 'INVALID_COMMAND', message: 'Expected itemIds string array' }
-      const carryCap = Math.max(100, (actor.attributes.strength ?? 8) * 50)
+      const carryCap = Math.max(300, (actor.attributes.strength ?? 8) * 500)
       const counts = new Map<string, number>()
       for (const itemId of itemIds) {
         counts.set(itemId, (counts.get(itemId) ?? 0) + 1)
@@ -431,12 +467,23 @@ export function executeCoreCharacterCommand(
         }
         actor.unspentPoints -= 1
         actor.skills[skillId] = { ranks: current.ranks + 1, training: current.training }
+        if (TECH_APTITUDE_SKILLS.has(skillId)) {
+          actor.aptitude = clampInt(actor.aptitude - 2, -100, 100)
+        }
       } else {
-        if (current.ranks <= 0) {
-          return { ok: false, code: 'MIN_SKILL', message: 'Skill already at rank 0' }
+        const minRanks = actor.baselineSkills?.[skillId] ?? 0
+        if (current.ranks <= minRanks) {
+          return {
+            ok: false,
+            code: 'MIN_SKILL',
+            message: minRanks > 0 ? 'Cannot refund committed skill ranks' : 'Skill already at rank 0',
+          }
         }
         actor.unspentPoints += 1
         actor.skills[skillId] = { ranks: current.ranks - 1, training: current.training }
+        if (TECH_APTITUDE_SKILLS.has(skillId)) {
+          actor.aptitude = clampInt(actor.aptitude + 2, -100, 100)
+        }
       }
       rt._touched = true
       return {
@@ -462,39 +509,46 @@ export function executeCoreCharacterCommand(
             return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
           actor.unspentPoints -= 1
           if (statId === 'hitPoints') {
-            actor.maxHitPoints += 4
-            actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + 4)
+            actor.purchasedHpPoints = (actor.purchasedHpPoints ?? 0) + 1
           } else {
-            actor.maxFatigue += 4
-            actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + 4)
+            actor.purchasedFatiguePoints = (actor.purchasedFatiguePoints ?? 0) + 1
           }
+        } else {
+          if (statId === 'hitPoints') {
+            if ((actor.purchasedHpPoints ?? 0) <= 0) {
+              return { ok: false, code: 'MIN_STAT', message: 'Cannot refund baseline Hit Points' }
+            }
+            actor.purchasedHpPoints = (actor.purchasedHpPoints ?? 0) - 1
+          } else {
+            if ((actor.purchasedFatiguePoints ?? 0) <= 0) {
+              return { ok: false, code: 'MIN_STAT', message: 'Cannot refund baseline Fatigue' }
+            }
+            actor.purchasedFatiguePoints = (actor.purchasedFatiguePoints ?? 0) - 1
+          }
+          actor.unspentPoints += 1
         }
       } else if ((ATTRIBUTE_IDS as readonly string[]).includes(statId)) {
         const attrKey = statId as AttributeId
         const cur = actor.attributes[attrKey] ?? 8
+        const maxAttr = rt._heroAttributeCaps(actor)?.[attrKey] ?? 20
         if (delta > 0) {
           if (actor.unspentPoints <= 0)
             return { ok: false, code: 'NO_POINTS', message: 'No unspent Character Points available' }
-          if (cur >= 20) return { ok: false, code: 'MAX_STAT', message: 'Attribute already at maximum' }
+          if (cur >= maxAttr) return { ok: false, code: 'MAX_STAT', message: 'Attribute already at maximum' }
           actor.unspentPoints -= 1
           actor.attributes[attrKey] = cur + 1
         } else {
-          if (cur <= 1) return { ok: false, code: 'MIN_STAT', message: 'Attribute already at minimum' }
+          const minAttr = actor.baselineAttributes?.[attrKey] ?? 8
+          if (cur <= minAttr) {
+            return { ok: false, code: 'MIN_STAT', message: 'Cannot refund baseline attributes' }
+          }
           actor.unspentPoints += 1
           actor.attributes[attrKey] = cur - 1
         }
       } else {
         return { ok: false, code: 'INVALID_STAT', message: 'Unknown attribute id' }
       }
-      const allocAttrs = {} as Record<AttributeId, number>
-      for (const id of ATTRIBUTE_IDS) allocAttrs[id] = actor.attributes[id] ?? 8
-      const allocDerived = deriveCreatedStats(allocAttrs as Attributes, Math.max(1, actor.level))
-      const allocHpDelta = allocDerived.maxHealth - actor.maxHitPoints
-      const allocFtDelta = allocDerived.maxFatigue - actor.maxFatigue
-      actor.maxHitPoints = Math.max(1, allocDerived.maxHealth)
-      actor.maxFatigue = Math.max(1, allocDerived.maxFatigue)
-      actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + Math.max(0, allocHpDelta)))
-      actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + Math.max(0, allocFtDelta)))
+      syncActorDerivedPools(actor, rt)
       rt._touched = true
       return {
         ok: true,
@@ -517,8 +571,19 @@ export function executeCoreCharacterCommand(
       const skillPts = {} as Record<CharacterSkillId, number>
       for (const id of CHARACTER_SKILL_IDS) skillPts[id] = actor.skills[id]?.ranks ?? 0
 
-      const knownSpellIds = new Set<number>(actor.knownSpells.map(s => Number(s)).filter(n => Number.isFinite(n)))
+      const knownSpellIds = new Set<number>(rt._magick.knownSpells(ctx.actorId))
+      for (const nameOrId of actor.knownSpells) {
+        const asNum = Number(nameOrId)
+        if (Number.isInteger(asNum) && asNum >= 0) {
+          knownSpellIds.add(asNum)
+        } else {
+          const hit = ALL_COLLEGE_SPELLS.find(s => s.name.toLowerCase() === String(nameOrId).toLowerCase())
+          if (hit) knownSpellIds.add(hit.spellId)
+        }
+      }
       const currentDisciplines: Record<string, number> = { ...actor.disciplines }
+      const minSpellLevels = [1, 1, 5, 10, 15] as const
+      const intGates = getActiveExtendedRules().degreeIntGates
       const plan = applyAutoLevelScheme({
         scheme,
         startIndex: 0,
@@ -530,9 +595,17 @@ export function executeCoreCharacterCommand(
         canLearnSpell: (spellId, curAttrs, known) => {
           try {
             const def = getCollegeSpell(spellId)
-            const requiredWp = 6 + def.tier * 3
-            if ((curAttrs.willpower ?? 8) < requiredWp) return false
-            if (def.tier > 1 && !known.has(spellId - 1)) return false
+            if ((curAttrs.intelligence ?? 8) < 5) return false
+            if (actor.level < (minSpellLevels[def.tier - 1] ?? 15)) return false
+            if ((curAttrs.willpower ?? 8) < def.willpowerRequired) return false
+            if (def.tier > 1) {
+              const prevTierSpells = ALL_COLLEGE_SPELLS.filter(
+                s => s.college === def.college && s.tier === def.tier - 1,
+              )
+              const hasPrev =
+                prevTierSpells.length > 0 ? prevTierSpells.some(s => known.has(s.spellId)) : known.has(spellId - 1)
+              if (!hasPrev) return false
+            }
             return true
           } catch {
             return false
@@ -540,8 +613,9 @@ export function executeCoreCharacterCommand(
         },
         canLearnDiscipline: (disc, curAttrs, degs) => {
           if (!TECH_DISCIPLINES.includes(disc as TechDisciplineId)) return false
-          const nextDeg = (degs[disc] ?? 0) + 1
-          const requiredInt = 5 + nextDeg * 2
+          const curDeg = degs[disc] ?? 0
+          if (curDeg >= 7) return false
+          const requiredInt = intGates[curDeg] ?? 19
           return (curAttrs.intelligence ?? 8) >= requiredInt
         },
       })
@@ -549,7 +623,12 @@ export function executeCoreCharacterCommand(
       actor.unspentPoints = plan.unspentRemaining
       for (const id of ATTRIBUTE_IDS) actor.attributes[id] = plan.attributes[id]
       for (const id of CHARACTER_SKILL_IDS) {
-        actor.skills[id] = { ranks: plan.skillPoints[id], training: actor.skills[id]?.training ?? 'none' }
+        const prevRanks = actor.skills[id]?.ranks ?? 0
+        const nextRanks = plan.skillPoints[id]
+        actor.skills[id] = { ranks: nextRanks, training: actor.skills[id]?.training ?? 'none' }
+        if (nextRanks > prevRanks && TECH_APTITUDE_SKILLS.has(id)) {
+          actor.aptitude = clampInt(actor.aptitude - 2 * (nextRanks - prevRanks), -100, 100)
+        }
       }
       for (const spellId of plan.learnedSpellIds) {
         try {
@@ -558,6 +637,7 @@ export function executeCoreCharacterCommand(
             spellId,
             actor.attributes.willpower ?? 8,
             actor.attributes.intelligence ?? 8,
+            actor.level,
           )
           actor.aptitude = Math.min(100, actor.aptitude + 5)
         } catch {
@@ -582,13 +662,7 @@ export function executeCoreCharacterCommand(
           actor.unspentPoints += 1
         }
       }
-      const schemeDerived = deriveCreatedStats(plan.attributes, Math.max(1, actor.level))
-      const hpGain = Math.max(0, schemeDerived.maxHealth - actor.maxHitPoints)
-      const ftGain = Math.max(0, schemeDerived.maxFatigue - actor.maxFatigue)
-      actor.maxHitPoints = Math.max(actor.maxHitPoints, schemeDerived.maxHealth)
-      actor.maxFatigue = Math.max(actor.maxFatigue, schemeDerived.maxFatigue)
-      actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
-      actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
+      syncActorDerivedPools(actor, rt)
       rt._touched = true
       return {
         ok: true,
@@ -1018,6 +1092,14 @@ export function executeCoreCharacterCommand(
         readonly durationMinutes: number
       } | null = null
 
+      const explicitHp =
+        typeof raw.hpRestore === 'number' && Number.isFinite(raw.hpRestore) ? Math.max(0, Math.trunc(raw.hpRestore)) : null
+      const explicitFt =
+        typeof raw.fatigueRestore === 'number' && Number.isFinite(raw.fatigueRestore)
+          ? Math.max(0, Math.trunc(raw.fatigueRestore))
+          : null
+      const explicitCure = typeof raw.curePoison === 'boolean' ? raw.curePoison : null
+
       if (/fatigue\s*limiter|energizer/i.test(lower)) {
         fatigueDelta = 24
         buff = {
@@ -1027,12 +1109,13 @@ export function executeCoreCharacterCommand(
           fatigueReductionPct: 50,
           durationMinutes: 30,
         }
-      } else if (/fatigue\s*restor|stamina/i.test(lower)) {
-        fatigueDelta = 20
-      } else if (/poison\s*cure|antidote|cure\s*all/i.test(lower)) {
+      } else if (/fatigue\s*restor|stamina|fatigue\s*slower/i.test(lower)) {
+        fatigueDelta = /greater/i.test(lower) ? 45 : 20
+      } else if (/poison\s*cure|cure\s*poison|antidote|cure\s*all/i.test(lower)) {
         curedPoison = true
-        hpDelta = /cure\s*all/i.test(lower) ? 25 : 6
-      } else if (/haste|vivifier|awareness|elixir|tonic/i.test(lower)) {
+        hpDelta = /cure\s*all/i.test(lower) ? 100 : 6
+        if (/cure\s*all/i.test(lower)) fatigueDelta = 100
+      } else if (/haste|vivifier|awareness|elixir|tonic|wine|brandy|ale/i.test(lower)) {
         hpDelta = /vivifier|elixir/i.test(lower) ? 18 : 0
         fatigueDelta = /vivifier/i.test(lower) ? 15 : 8
         buff = {
@@ -1046,9 +1129,13 @@ export function executeCoreCharacterCommand(
           fatigueReductionPct: 0,
           durationMinutes: 20,
         }
-      } else {
-        hpDelta = /greater|wonder\s*drug/i.test(lower) ? 35 : 18
+      } else if (explicitHp === null && explicitFt === null && explicitCure === null) {
+        hpDelta = /greater|wonder\s*drug|heal\s*lesser|major/i.test(lower) ? 35 : 18
       }
+
+      if (explicitHp !== null) hpDelta = explicitHp
+      if (explicitFt !== null) fatigueDelta = explicitFt
+      if (explicitCure !== null) curedPoison = explicitCure
 
       const beforeHp = actor.hitPoints
       const beforeFt = actor.fatiguePoints

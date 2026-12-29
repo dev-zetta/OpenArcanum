@@ -448,8 +448,10 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
       if (dragMoved || ctx.activeOverlandJourney || ctx.activeOverlandEncounter) return
       if ((e.target as HTMLElement).closest('button, details, summary, .oa-map-encounter-modal, .oa-map-route-plaque')) return
       const rect = canvasEl.getBoundingClientRect()
-      const localX = e.clientX - rect.left
-      const localY = e.clientY - rect.top
+      const cssScaleX = Math.max(0.25, rect.width / Math.max(1, canvasEl.offsetWidth || 433))
+      const cssScaleY = Math.max(0.25, rect.height / Math.max(1, canvasEl.offsetHeight || 365))
+      const localX = (e.clientX - rect.left) / cssScaleX
+      const localY = (e.clientY - rect.top) / cssScaleY
       const mapX = ctx.mapZoomMode === 'zoomed' ? localX - ctx.state.mapPanX : ((localX - 68) / 365) * 2000
       const mapY = ctx.mapZoomMode === 'zoomed' ? localY - ctx.state.mapPanY : (localY / 365) * 2000
       if (mapX < 0 || mapX > 2000 || mapY < 0 || mapY > 2000) return
@@ -893,7 +895,31 @@ export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coor
       e.stopPropagation()
       const id = btn.getAttribute('data-local-ent')
       if (id) {
+        const lm = landmarks.find(l => l.id === id)
         ctx.closeAllModalWindows()
+        if (lm && Math.hypot(lm.tile[0] - px, lm.tile[1] - py) > 6) {
+          // Walk toward distant landmarks instead of remote-looting / talking through walls across town
+          const moveClient = ctx.client as unknown as {
+            moveTo?: (x: number, y: number) => void
+            player?: { moveTo?: (loc: [number, number]) => void }
+          }
+          if (typeof moveClient.moveTo === 'function') {
+            moveClient.moveTo(lm.tile[0], lm.tile[1])
+          } else if (typeof moveClient.player?.moveTo === 'function') {
+            moveClient.player.moveTo([lm.tile[0], lm.tile[1]])
+          }
+          ctx.controller.setSelectedTarget({
+            id: lm.id,
+            name: lm.label,
+            kind: lm.kind === 'chest' ? 'container' : lm.kind === 'door' ? 'door' : 'npc',
+            hp: 1,
+            maxHp: 1,
+            hostile: false,
+            corpseId: null,
+          })
+          ctx.scheduleSync(0)
+          return
+        }
         void ctx.interactWithWorldEntity(id)
       }
     }

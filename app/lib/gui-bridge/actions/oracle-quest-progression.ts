@@ -78,8 +78,8 @@ export const ORACLE_QUEST_CATALOG: Readonly<Record<number, OracleQuestCatalogMet
 /** Maps raw `Arcanum.exe` quest state integers (`0..6` or `0x100` botched bit) to canonical UI status. */
 export function mapOracleQuestNumericState(rawState: number): OracleQuestStatusKind {
   if (!Number.isFinite(rawState) || rawState <= 0) return 'unknown'
-  if ((rawState & 0x100) !== 0 || rawState >= 5) return 'botched'
-  if (rawState === 4) return 'completed'
+  if ((rawState & 0x100) !== 0 || rawState >= 6) return 'botched'
+  if (rawState === 4 || rawState === 5) return 'completed'
   if (rawState === 3) return 'achieved'
   if (rawState === 2) return 'accepted'
   return 'mentioned'

@@ -51,8 +51,16 @@ export function createEmptyTechState(): ActorTechState {
   return Object.freeze({ degrees: Object.freeze(degrees), foundSchematics: Object.freeze([]) })
 }
 
-export function expertiseFor(state: ActorTechState, discipline: TechDisciplineId, manualBonus = 0): number {
-  return Math.min(100, (state.degrees[discipline] ?? 0) * 14 + Math.max(0, manualBonus))
+export function expertiseFor(
+  state: ActorTechState,
+  discipline: TechDisciplineId,
+  manualBonus = 0,
+  techAptitude = 0,
+): number {
+  return Math.min(
+    100,
+    (state.degrees[discipline] ?? 0) * 14 + Math.max(0, manualBonus) + Math.max(0, Math.round(techAptitude)),
+  )
 }
 
 export function learnTechDegree(
@@ -100,6 +108,7 @@ export function craftSchematicAtomically(options: {
   readonly schematicId: string
   readonly inventoryItemIds: readonly string[]
   readonly manualBonuses?: Readonly<Partial<Record<TechDisciplineId, number>>>
+  readonly techAptitude?: number
 }): CraftResult {
   const schematic = getActiveExtendedRules().schematicsById[options.schematicId] as SchematicDefinition | undefined
   if (!schematic)
@@ -121,6 +130,7 @@ export function craftSchematicAtomically(options: {
     options.techState,
     schematic.primaryDiscipline,
     options.manualBonuses?.[schematic.primaryDiscipline] ?? 0,
+    options.techAptitude ?? 0,
   )
   if (primaryExp < schematic.primaryExpertiseRequired) {
     throw Object.assign(
@@ -135,6 +145,7 @@ export function craftSchematicAtomically(options: {
       options.techState,
       schematic.secondaryDiscipline,
       options.manualBonuses?.[schematic.secondaryDiscipline] ?? 0,
+      options.techAptitude ?? 0,
     )
     if (secExp < schematic.secondaryExpertiseRequired) {
       throw Object.assign(

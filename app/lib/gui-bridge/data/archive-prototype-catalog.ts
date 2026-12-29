@@ -961,3 +961,84 @@ export function rollOamodMultiChannelDamage(
     fatigueDamage,
   }
 }
+
+/**
+ * Formats an authentic `.oamod` examine / tooltip summary for any Weapon, Armor,
+ * Shield, Accessory, Ammo, Scroll, or Item in the backpack, paperdoll, loot, or barter grid.
+ */
+export function formatOamodItemExamineSummary(
+  b: AuthoritativeGuiBridge,
+  query: {
+    readonly id?: string | null
+    readonly label?: string | null
+    readonly prototypeId?: number
+    readonly quantity?: number
+  },
+  options?: {
+    readonly wearerAptitude?: number
+    readonly condition?: { readonly condition: number; readonly maxCondition: number } | null
+    readonly priceLabel?: string
+  },
+): { readonly statsLine: string; readonly tooltip: string } {
+  const label = (query.label ?? 'Item').trim()
+  if (/^unidentified\b/i.test(label)) {
+    const unidLine = 'Unidentified Magick Item (Visit a Wise Woman or cast Divination to identify)'
+    return { statsLine: unidLine, tooltip: `${label} — ${unidLine}` }
+  }
+  const apt = options?.wearerAptitude ?? 0
+  const hit = lookupPrototypeForItem(b, query)
+  const itemStats = resolveOamodItemCombatStats(b, query, apt)
+  const parts: string[] = []
+
+  if (hit?.proto.weapon) {
+    const wp = resolveOamodWeaponCombatProfile(b, query, apt)
+    const [nLo, pLo, eLo, fLo, ftLo] = wp.channelLower
+    const [nHi, pHi, eHi, fHi, ftHi] = wp.channelUpper
+    const dmgSegments: string[] = []
+    if (nHi > 0 || (pHi === 0 && eHi === 0 && fHi === 0)) dmgSegments.push(`${nLo}-${nHi}`)
+    if (fHi > 0) dmgSegments.push(`+${fLo}-${fHi} Fire`)
+    if (eHi > 0) dmgSegments.push(`+${eLo}-${eHi} Elec`)
+    if (pHi > 0) dmgSegments.push(`+${pLo}-${pHi} Pois`)
+    parts.push(`Dmg ${dmgSegments.join(' ')}`)
+    if (ftHi > 0) parts.push(`FT ${ftLo}-${ftHi}`)
+    parts.push(`Spd ${wp.weaponSpeed} (${wp.apCost} AP)`)
+    if (wp.rangedKind !== null || wp.maxRangeTiles >= 3) parts.push(`Rng ${Math.round(wp.maxRangeTiles)}`)
+    if (wp.minStrength > 1) parts.push(`MSR ${wp.minStrength}`)
+    if (wp.twoHanded) parts.push('2H')
+  } else if (itemStats && itemStats.acAdj !== null) {
+    parts.push(`AC ${itemStats.acAdj >= 0 ? `+${itemStats.acAdj}` : itemStats.acAdj}`)
+    const r = itemStats.resistanceAdj
+    if (r.normal !== 0) parts.push(`DR ${r.normal > 0 ? `+${r.normal}` : r.normal}%`)
+    if (r.fire !== 0) parts.push(`FR ${r.fire > 0 ? `+${r.fire}` : r.fire}%`)
+    if (r.electrical !== 0) parts.push(`ER ${r.electrical > 0 ? `+${r.electrical}` : r.electrical}%`)
+    if (r.poison !== 0) parts.push(`PR ${r.poison > 0 ? `+${r.poison}` : r.poison}%`)
+    if (r.magic !== 0) parts.push(`MR ${r.magic > 0 ? `+${r.magic}` : r.magic}%`)
+    if (itemStats.unarmedBonusDamage > 0) parts.push(`Unarmed +${itemStats.unarmedBonusDamage}`)
+    if (itemStats.armorBodySize && itemStats.armorBodySize !== 'medium') {
+      parts.push(itemStats.armorBodySize === 'small' ? 'Small' : 'Large')
+    }
+  }
+
+  if (options?.condition) {
+    const c = options.condition
+    parts.push(`HP ${c.condition}/${c.maxCondition}${c.condition <= 0 ? ' [BROKEN]' : ''}`)
+  }
+  if (itemStats?.weight !== null && itemStats?.weight !== undefined && itemStats.weight > 0) {
+    parts.push(`Wt ${itemStats.weight}`)
+  }
+  if (options?.priceLabel) {
+    parts.push(options.priceLabel)
+  } else if (itemStats?.worth !== null && itemStats?.worth !== undefined && itemStats.worth > 0) {
+    parts.push(`Value ${itemStats.worth}g`)
+  }
+  if (itemStats && itemStats.complexity !== 0) {
+    parts.push(
+      itemStats.complexity > 0 ? `Magick (${itemStats.complexity}%)` : `Tech (${Math.abs(itemStats.complexity)}%)`,
+    )
+  }
+
+  const statsLine = parts.join(' · ')
+  const qtyLabel = (query.quantity ?? 1) > 1 ? ` (×${query.quantity})` : ''
+  const tooltip = statsLine ? `${label}${qtyLabel} — ${statsLine}` : `${label}${qtyLabel}`
+  return { statsLine, tooltip }
+}

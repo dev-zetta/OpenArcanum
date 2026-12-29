@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { syncSummonedAllySprites } from '../data/retail-entity-helpers'
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 import {
   ArcanumHudController,
@@ -51,7 +52,19 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
       return
     }
 
-    if (b.latestConversation?.status === 'ready' && b.latestConversation.options?.length) {
+    if (b.activeRetailDialogue) {
+      if (event.key >= '1' && event.key <= '9' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const opts = document.querySelectorAll<HTMLButtonElement>(
+          '.oa-world-dialogue-box--retail [data-retail-dlg-target]',
+        )
+        const btn = opts[Number(event.key) - 1]
+        if (btn) {
+          event.preventDefault()
+          btn.click()
+          return
+        }
+      }
+    } else if (b.latestConversation?.status === 'ready' && b.latestConversation.options?.length) {
       if (event.key >= '1' && event.key <= '9' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         const opt = b.latestConversation.options[Number(event.key) - 1]
         if (opt) {
@@ -94,7 +107,12 @@ export function bindKeyboard(b: AuthoritativeGuiBridge): void {
         void b.loadCampaignSlot('quicksave')
         break
       case 'close-window':
-        if (b.latestConversation?.status === 'ready') {
+        if (b.activeRetailDialogue) {
+          b.lastPlayedDialogueVoiceKey = ''
+          b.controller.audio.stopVoice()
+          b.activeRetailDialogue = null
+          b.scheduleSync(0)
+        } else if (b.latestConversation?.status === 'ready') {
           void b.client.closeConversation()
         } else if (b.activeWindow === 'options') {
           b.openWindow('pause')
@@ -209,6 +227,11 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   })
   b.client.listenUI('oa:ui:statAdjust', (statId: unknown, amount: unknown) => {
     if (typeof statId !== 'string' || typeof amount !== 'number' || amount === 0) return
+    if (b.inspectedCompanionName !== null) {
+      b.pushLog(`${b.inspectedCompanionName} allocates stats automatically via their level-up scheme.`)
+      b.scheduleSync(0)
+      return
+    }
     const heroSelected = b.controller.viewModel.snapshot?.actor.heroSelected === true
     if (b.latestCharacter?.supported && !heroSelected) {
       if (amount < 0) return
@@ -239,6 +262,11 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   })
   b.client.listenUI('oa:ui:skillAdjust', (skillId: unknown, amount: unknown) => {
     if (typeof skillId !== 'string' || typeof amount !== 'number' || amount === 0) return
+    if (b.inspectedCompanionName !== null) {
+      b.pushLog(`${b.inspectedCompanionName} trains skills automatically via their level-up scheme.`)
+      b.scheduleSync(0)
+      return
+    }
     const heroSelected = b.controller.viewModel.snapshot?.actor.heroSelected === true
     if (b.latestCharacter?.supported && !heroSelected) {
       if (amount < 0) return
@@ -310,6 +338,7 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
     }
   })
   b.client.listenUI('oa:ui:spellClick', (collegeName: unknown, rankIndex: unknown) => {
+    if (b.inspectedCompanionName !== null) return
     const collegeId =
       typeof collegeName === 'string'
         ? (COLLEGE_ID_MAP[collegeName] ?? collegeName.toLowerCase())
@@ -419,24 +448,24 @@ export async function applyHeroAutoLevelScheme(b: AuthoritativeGuiBridge,
       melee: 'melee',
       throwing: 'throwing',
       backstab: 'backstab',
-      pickpocket: 'pickPocket',
+      pickpocket: 'pick-pocket',
       prowling: 'prowling',
-      spottrap: 'spotTrap',
+      spottrap: 'spot-trap',
       gambling: 'gambling',
       haggle: 'haggle',
       heal: 'heal',
       persuasion: 'persuasion',
       repair: 'repair',
       firearms: 'firearms',
-      picklock: 'pickLocks',
-      disarmtrap: 'disarmTraps',
+      picklock: 'pick-locks',
+      disarmtrap: 'disarm-traps',
     }
     const TECH_MAP: Readonly<Record<string, string>> = {
       herbology: 'herbology',
       chemistry: 'chemistry',
-      electric: 'electrical',
+      electric: 'electric',
       explosives: 'explosives',
-      gun_smithy: 'gunSmithy',
+      gun_smithy: 'gun-smithy',
       mechanical: 'mechanical',
       smithy: 'smithy',
       therapeutics: 'therapeutics',
@@ -968,6 +997,20 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
   })
   if (plugHost) {
     const maintained = snap?.actor.maintainedSpells ?? []
+    if (b.summonedAllies.length > 0) {
+      const activeMaintIds = new Set(maintained.map(m => Number(m.spellId)))
+      let removedAnySummon = false
+      for (let si = b.summonedAllies.length - 1; si >= 0; si--) {
+        const ally = b.summonedAllies[si]!
+        if (typeof ally.spellId === 'number' && !activeMaintIds.has(ally.spellId)) {
+          b.summonedAllies.splice(si, 1)
+          removedAnySummon = true
+        }
+      }
+      if (removedAnySummon) {
+        syncSummonedAllySprites(b)
+      }
+    }
     const intel = snap?.actor.attributes.intelligence ?? 8
     const openSlots = Math.min(5, Math.max(0, Math.floor(intel / 4)))
     plugHost.style.pointerEvents = maintained.length > 0 ? 'auto' : 'none'
@@ -1364,6 +1407,7 @@ export function syncBottomBar(b: AuthoritativeGuiBridge,
   const hotSlotOffsets = [0, 39, 77, 117, 155, 219, 257, 297, 335, 375]
   const hotbarHost = ensureOverlayHost(bottomWin, 'hotbar', { left: 197, top: 4, width: 406, height: 32 })
   if (hotbarHost) {
+    const unifiedInv = b.getUnifiedInventoryItems()
     const hotbarHtml = hotSlotOffsets
       .map((left, idx) => {
         const entry = vm.hotbar[idx]
@@ -1371,9 +1415,17 @@ export function syncBottomBar(b: AuthoritativeGuiBridge,
         const label = entry && entry.kind !== 'empty' ? entry.label : ''
         const iconUrl = entry && entry.kind !== 'empty' ? b.resolveHotbarIconUrl(entry) : null
         const scaleToFit = entry?.kind === 'item' || entry?.kind === 'schematic'
-        return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}" data-hotbar-slot="${idx}" style="left:${left}px" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)} (Right-click to clear)` : ''}">
+        const invMatch =
+          entry?.kind === 'item' && entry.targetId
+            ? (unifiedInv.find(it => it.id === entry.targetId) ??
+              unifiedInv.find(it => it.label.toLowerCase() === label.toLowerCase()))
+            : undefined
+        const itemQty = entry?.kind === 'item' ? (invMatch?.quantity ?? 0) : 0
+        const shortText = label.slice(0, 6)
+        return `<button type="button" class="oa-hotslot-btn${iconUrl ? ' has-icon' : ''}${entry?.kind === 'item' && itemQty === 0 ? ' is-depleted' : ''}" data-hotbar-slot="${idx}" style="left:${left}px${entry?.kind === 'item' && itemQty === 0 ? ';opacity:0.45' : ''}" title="Quickslot ${keyNum}${label ? `: ${escapeHtml(label)}${entry?.kind === 'item' && itemQty > 1 ? ` (×${itemQty})` : ''} (Right-click to clear)` : ''}">
         ${iconUrl ? `<span class="oa-hotslot-sprite${scaleToFit ? ' is-scaled' : ''}" style="background-image:url('${escapeHtml(iconUrl)}')"></span>` : ''}
-        ${label ? `<span class="${iconUrl ? 'oa-sr-only' : 'oa-hotslot-label'}">${escapeHtml(label)}</span>` : ''}
+        ${entry?.kind === 'item' && itemQty > 1 ? `<span class="oa-spatial-qty">${itemQty}</span>` : ''}
+        ${label ? `<span class="${iconUrl ? 'oa-sr-only' : 'oa-hotslot-label'}">${escapeHtml(iconUrl ? label : shortText)}</span>` : ''}
       </button>`
       })
       .join('')
@@ -1682,7 +1734,7 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
         }
         let target = Number(btn.getAttribute('data-retail-dlg-target') ?? '0')
         const joSuccessM = /\bjo\s*\d+\s+(\d+)\b/i.exec(eff)
-        if (joSuccessM) {
+        if (joSuccessM && b.lastDialogueJoinSucceeded) {
           const joNode = Number(joSuccessM[1])
           if (b.activeRetailDialogue.records.some(r => r.kind === 'npc' && r.id === joNode)) {
             target = joNode

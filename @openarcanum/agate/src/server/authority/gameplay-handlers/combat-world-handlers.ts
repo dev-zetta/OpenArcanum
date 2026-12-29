@@ -574,6 +574,7 @@ export function executeCombatWorldCommand(
         spellId,
         actor.attributes.willpower ?? 8,
         actor.attributes.intelligence ?? 8,
+        raw.enforceLevelGate === true ? actor.level : undefined,
       )
       actor.unspentPoints -= 1
       actor.aptitude = Math.min(100, actor.aptitude + 5)
@@ -893,10 +894,12 @@ export function executeCombatWorldCommand(
             ? Math.trunc(raw.maxFatigueDelta)
             : 0
         if (hpDelta !== 0) {
+          actor.bonusMaxHp = (actor.bonusMaxHp ?? 0) + hpDelta
           actor.maxHitPoints = Math.max(1, actor.maxHitPoints + hpDelta)
           actor.hitPoints = Math.max(1, Math.min(actor.maxHitPoints, actor.hitPoints + Math.max(0, hpDelta)))
         }
         if (ftDelta !== 0) {
+          actor.bonusMaxFatigue = (actor.bonusMaxFatigue ?? 0) + ftDelta
           actor.maxFatigue = Math.max(1, actor.maxFatigue + ftDelta)
           actor.fatiguePoints = Math.max(0, Math.min(actor.maxFatigue, actor.fatiguePoints + Math.max(0, ftDelta)))
         }
@@ -1798,7 +1801,7 @@ export function executeCombatWorldCommand(
       const hit = rt._npcAi.damageNpc(targetNpcId, baseDmg, partyPoses)
       if (hit.killedNow) {
         for (const [pid, xp] of Object.entries(hit.xpAwards)) {
-          rt.actorStates.ensureActor(pid).experiencePoints += xp
+          advanceActorExperience(rt.actorStates.ensureActor(pid), xp)
         }
         rt._records.recordKill(ctx.actorId, targetNpcId)
       }

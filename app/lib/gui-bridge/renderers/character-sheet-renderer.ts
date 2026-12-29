@@ -2,8 +2,9 @@
 import { ArcanumHudController } from '@openarcanum/agate/browser'
 import type GuiButton from '../../../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/component'
-import type { CharacterState, EquipmentSlot, GameClient, ItemRow } from '../../../types/runtime'
-import { deriveCreatedStats, creationRaceIndex } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import type { CharacterState, EquipmentSlot, GameClient, InventoryState, ItemRow } from '../../../types/runtime'
+import { deriveCreatedStats } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
+import type { OamodItemCombatStats } from '../data/archive-prototype-catalog'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
 import { computeOracleFollowerProgression } from '../actions/oracle-follower-progression'
 import { aggregateActiveEffectModifiers, type TimedGameplayBuff } from '../actions/oracle-timed-effects'
@@ -34,8 +35,13 @@ export interface CharacterSheetRendererHost {
   readonly controller: ArcanumHudController
   readonly latestCharacter: CharacterState | null
   readonly heroIdentity: SelectedHeroIdentity
+  readonly pcAlignment?: number
   readonly activeInjuries: readonly ActiveCharacterInjury[]
   readonly activeTimedBuffs?: readonly TimedGameplayBuff[]
+  readonly activeTonicBuffs?: readonly { readonly speedBonus: number }[]
+  readonly extraCarriedStone?: number
+  readonly localEquippedSlots?: ReadonlyMap<EquipmentSlot, ItemRow>
+  readonly latestInventory?: InventoryState | null
   readonly archiveSchematics: LoadedArchiveSchematics | null
   readonly completedPaganAltars: ReadonlySet<string>
   readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait' | 'back-off'>
@@ -53,6 +59,10 @@ export interface CharacterSheetRendererHost {
   readonly bindPartyMemberSwitcher: (host: HTMLElement) => void
   readonly castSpellOnWorldTarget: (spellIdOrQuery: number | string, targetQuery?: string, destinationQuery?: string) => Promise<unknown>
   readonly computeCompanionWeaponBonus: (name: string) => { readonly bonus: number; readonly weaponLabel: string | null }
+  readonly computeEncumbranceStatus?: (
+    weight: number,
+    capacity: number,
+  ) => { readonly speedPenalty: number; readonly band: string }
   readonly ensureCompanionGearInitialized: (name: string) => {
     readonly equipped: Map<EquipmentSlot, ItemRow>
     readonly pack: ItemRow[]
@@ -65,6 +75,11 @@ export interface CharacterSheetRendererHost {
   readonly renderPartyMemberSwitcherHtml: () => string
   readonly resolveCanonicalCompanionName: (name: string) => string | null
   readonly resolveCompanionProfile: typeof resolveCompanionProfileFn
+  readonly resolveItemCombatStats?: (
+    item: { readonly prototypeId?: number; readonly id?: string | null; readonly label?: string | null },
+    wearerAptitude?: number,
+  ) => OamodItemCombatStats | null
+  readonly resolveItemWeight?: (item: { readonly id?: string; readonly label: string; readonly prototypeId?: number; readonly weight?: number }) => number
   readonly resolveNpcPortraitUrl: (name: string, fallbackSprite?: string) => string | null
   readonly resolveSpellIconUrl: (college: string, tier: number) => string | null
   readonly scheduleSync: (delayMs?: number) => void
@@ -213,8 +228,10 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     }
   }
 
-  // 21-frame radial alignment dial around brass hub `(57, 183)` + numeric alignment + right-aligned MTApt needle (`left: 775`, `top: 88..352`)
-  const alignFrame = Math.min(20, Math.max(0, Math.round(((effAptitude + 100) / 200) * 20)))
+  // 21-frame radial moral alignment dial around brass hub `(57, 183)` + numeric alignment (-100 Evil .. +100 Good),
+  // separate from right-hand Magick/Tech Aptitude needle (`left: 775`, `top: 88..352`)
+  const effAlignment = compProf ? 0 : Math.max(-100, Math.min(100, Math.round(ctx.pcAlignment ?? 0)))
+  const alignFrame = Math.min(20, Math.max(0, Math.round(((effAlignment + 100) / 200) * 20)))
   const alignWidget = mgr.findWidget('characterEditor.alignIndicator')
   if (alignWidget) {
     alignWidget.changeFrame(alignFrame)
@@ -228,7 +245,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
       alignWidget.setPosition(left, top)
     }
   }
-  mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(effAptitude))
+  mgr.findWidget('characterEditor.alignmentValue')?.setValue(String(effAlignment))
   mgr.findWidget('characterEditor.magicApt')?.setValue(String(Math.max(0, effAptitude)))
   mgr.findWidget('characterEditor.techApt')?.setValue(String(Math.max(0, -effAptitude)))
   const needleEl = mgr.findWidget('characterEditor.aptNeedle')?.element
@@ -276,14 +293,16 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
   // Bottom-Left Authentic 3-Column Derived Stats & Resistance Plaque (`[32, 274]`, 452x104, matching parity-char-open.png)
   const derivedHost = ensureOverlayHost(charEd, 'derived-plaque', { left: 32, top: 274, width: 452, height: 104 })
   if (derivedHost) {
-    const st = Math.max(1, Math.min(20, Math.trunc(attrs.strength ?? 8)))
-    const dx = Math.max(1, Math.min(20, Math.trunc(attrs.dexterity ?? 8)))
-    const cn = Math.max(1, Math.min(20, Math.trunc(attrs.constitution ?? 8)))
-    const be = Math.max(1, Math.min(20, Math.trunc(attrs.beauty ?? 8)))
-    const intel = Math.max(1, Math.min(20, Math.trunc(attrs.intelligence ?? 8)))
-    const wp = Math.max(1, Math.min(20, Math.trunc(attrs.willpower ?? 8)))
-    const pe = Math.max(1, Math.min(20, Math.trunc(attrs.perception ?? 8)))
-    const ch = Math.max(1, Math.min(20, Math.trunc(attrs.charisma ?? 8)))
+    const effStat = (key: string): number =>
+      Math.max(1, Math.min(30, Math.trunc((attrs[key] ?? 8) - injuryStatPenalty(key))))
+    const st = effStat('strength')
+    const dx = effStat('dexterity')
+    const cn = effStat('constitution')
+    const be = effStat('beauty')
+    const intel = effStat('intelligence')
+    const wp = effStat('willpower')
+    const pe = effStat('perception')
+    const ch = effStat('charisma')
     const derived = deriveCreatedStats(
       {
         strength: st,
@@ -297,20 +316,81 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
       },
       Math.max(1, Math.min(50, Math.trunc(effLevel || 1))),
     )
-    const compArmorBonus = compGear ? compGear.equipped.size * 4 : 0
+    const equippedMap = new Map<EquipmentSlot, ItemRow>()
+    if (compGear) {
+      for (const [slot, item] of compGear.equipped.entries()) equippedMap.set(slot, item)
+    } else {
+      if (ctx.localEquippedSlots) {
+        for (const [slot, item] of ctx.localEquippedSlots.entries()) equippedMap.set(slot, item)
+      }
+      for (const it of ctx.getUnifiedInventoryItems?.() ?? []) {
+        if (it.equippedSlot) equippedMap.set(it.equippedSlot, it)
+      }
+    }
+    let gearAc = 0
+    let gearDr = 0
+    let gearFire = 0
+    let gearElec = 0
+    let gearPoison = 0
+    let gearMagic = 0
+    for (const eq of equippedMap.values()) {
+      const oamod = ctx.resolveItemCombatStats?.(eq, effAptitude) ?? null
+      if (oamod) {
+        gearAc += oamod.acAdj ?? 0
+        gearDr += oamod.resistanceAdj.normal
+        gearFire += oamod.resistanceAdj.fire
+        gearElec += oamod.resistanceAdj.electrical
+        gearPoison += oamod.resistanceAdj.poison
+        gearMagic += oamod.resistanceAdj.magic
+      } else if (compGear) {
+        gearAc += 4
+        gearDr += 6
+      }
+    }
     const carryCap = derived.carryWeight
     const dmgBonus = derived.damageBonus + (compName ? ctx.computeCompanionWeaponBonus(compName).bonus : 0)
-    const acAdj = derived.armorClassAdjustment + compArmorBonus
-    const spd = Math.max(1, derived.speed - injuryStatPenalty('speed'))
+    const acAdj = Math.min(95, derived.armorClassAdjustment + gearAc + fxMods.acBonus)
+    let encSpeedPenalty = 0
+    if (!compProf && ctx.computeEncumbranceStatus) {
+      const unified = ctx.getUnifiedInventoryItems?.() ?? []
+      const carry = ctx.latestInventory?.carrying
+      const rawWeight =
+        carry && carry.supported && carry.weight > 0
+          ? Math.round(carry.weight)
+          : Math.round(
+              unified.reduce(
+                (sum, it) => sum + (ctx.resolveItemWeight?.(it) ?? 10) * Math.max(1, it.quantity ?? 1),
+                0,
+              ),
+            )
+      const totalStone = rawWeight + (ctx.extraCarriedStone ?? 0)
+      encSpeedPenalty = ctx.computeEncumbranceStatus(totalStone, Math.max(300, carryCap)).speedPenalty
+    }
+    const tonicSpd = compProf ? 0 : (ctx.activeTonicBuffs ?? []).reduce((s, b) => s + b.speedBonus, 0)
+    const bootsSpd = [...equippedMap.values()].some(it => /boots of speed/i.test(it.label)) ? 5 : 0
+    const spd = Math.max(1, derived.speed - injuryStatPenalty('speed') - encSpeedPenalty + fxMods.speedBonus + tonicSpd + bootsSpd)
     const healRate = derived.healRate
     const poisRec = derived.poisonRecovery
     const reactMod = derived.reactionModifier
-    const maxFol = derived.maxFollowers
+    const persuasionTrain = compProf ? 'none' : ctx.getEffectiveSkillState('persuasion').training
+    const persuasionFollowerBonus = persuasionTrain === 'expert' || persuasionTrain === 'master' ? 1 : 0
+    const maxFol = derived.maxFollowers + persuasionFollowerBonus
     const hasVelorien =
       !compProf &&
       (ctx.completedPaganAltars.has('velorien') || (snap?.actor.blessings ?? []).some(b => b.includes('Velorien')))
-    const dmgRes = compGear ? Math.min(45, compGear.equipped.size * 6) : hasVelorien ? 30 : 0
-    const mr = Math.min(95, Math.max(0, Math.round(effAptitude / 2)) + (hasVelorien ? 30 : 0))
+    const raceLower = (compProf ? compProf.race : ctx.heroIdentity.race).toLowerCase()
+    const racialDr = raceLower.includes('half-ogre') || raceLower.includes('half ogre') ? 10 : 0
+    const racialPoison = raceLower.includes('half-orc') || raceLower.includes('half orc') ? 10 : 0
+    const racialTechMr = raceLower.includes('dwarf') ? 8 : 0
+    // In Arcanum 1.0.7.4, Technological Aptitude (-effAptitude) grants passive Magick Resistance (+1% MR per 2 TA);
+    // Magickal Aptitude (+effAptitude) does NOT grant MR.
+    const techAptMr = effAptitude < 0 ? Math.abs(Math.round(effAptitude / 2)) : 0
+    const clampRes = (v: number): number => Math.max(-100, Math.min(95, Math.round(v)))
+    const dmgRes = clampRes(racialDr + gearDr + fxMods.drBonus + (hasVelorien ? 30 : 0))
+    const mr = clampRes(Math.max(techAptMr, racialTechMr) + gearMagic + fxMods.mrBonus + (hasVelorien ? 30 : 0))
+    const fireRes = clampRes(gearFire)
+    const poisonRes = clampRes(Math.max(0, 5 * (cn - 4)) + racialPoison + gearPoison)
+    const elecRes = clampRes(gearElec)
     const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', {
       color: '#ffffff',
       align: 'center',
@@ -340,9 +420,9 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
           <div class="oa-char-derived-col">
             <div>Damage: ${dmgRes}</div>
             <div>Magick: ${mr}</div>
-            <div>Fire: 0</div>
-            <div>Poison: ${cn * 2}</div>
-            <div>Electrical: 0</div>
+            <div>Fire: ${fireRes}</div>
+            <div>Poison: ${poisonRes}</div>
+            <div>Electrical: ${elecRes}</div>
           </div>
         </div>
       </div>`
@@ -448,7 +528,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     rightOverlay.style.height = '234px'
     rightOverlay.style.display = 'block'
     const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === ctx.selectedCollege)
-    const known = new Set(snap?.actor.knownSpells ?? [])
+    const known = new Set(compProf ? compProf.knownSpellNames : (snap?.actor.knownSpells ?? []))
     const collegeInfo = resolveRetailCollegeInfo(ctx.selectedCollege)
     const allFiveKnown = spells.length >= 5 && spells.slice(0, 5).every(sp => isSpellKnownInSet(known, sp))
     const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
@@ -459,7 +539,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
           .slice(0, 5)
           .map((sp, idx) => {
             const isKnown = isSpellKnownInSet(known, sp)
-            const isNext = !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
+            const isNext = !compProf && !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
             const minLv = minLevels[idx] ?? 15
             const spellIconUrl = ctx.resolveSpellIconUrl(sp.college, idx + 1)
             const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
@@ -467,14 +547,14 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
             const archiveDesc = resolveRetailSpellDescription(sp.name) ?? resolveRetailSpellDescription(sp.spellId) ?? ''
             const effFatigue = allFiveKnown ? Math.max(1, Math.floor(sp.fatigueCost / 2)) : sp.fatigueCost
-            const tooltip = `${sp.name} (${effFatigue} FT${allFiveKnown ? ' — Mastered 50%' : ''})${archiveDesc ? ` — ${archiveDesc}` : ''} — Click to ${isKnown ? 'Cast' : 'Learn'}`
+            const tooltip = `${sp.name} (${effFatigue} FT${allFiveKnown ? ' — Mastered 50%' : ''})${archiveDesc ? ` — ${archiveDesc}` : ''}${compProf ? '' : ` — Click to ${isKnown ? 'Cast' : 'Learn'}`}`
             return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
-            <button type="button" class="oa-char-tree-icon-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}" style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(tooltip)}"></button>
-            <button type="button" class="oa-char-tree-text-btn" data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}">
+            <button type="button" class="oa-char-tree-icon-btn" ${compProf ? '' : `data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}"`} style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(tooltip)}"></button>
+            <button type="button" class="oa-char-tree-text-btn" ${compProf ? '' : `data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}"`}>
               <span class="oa-char-tree-title">${titleBmp}</span>
               <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
             </button>
-            <button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>
+            ${compProf ? '' : `<button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>`}
           </div>`
           })
           .join('')}
@@ -502,7 +582,9 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     rightOverlay.style.width = '219px'
     rightOverlay.style.height = '254px'
     rightOverlay.style.display = 'block'
-    const learnedDegrees = snap?.actor.disciplines[ctx.selectedDiscipline] ?? 0
+    const learnedDegrees = compProf
+      ? (compProf.disciplines[ctx.selectedDiscipline] ?? 0)
+      : (snap?.actor.disciplines[ctx.selectedDiscipline] ?? 0)
     const discSchems = ArcanumHudController.catalogs.schematics.filter(
       s => s.primaryDiscipline === ctx.selectedDiscipline && s.source === 'learned',
     )
@@ -523,10 +605,13 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     const discArchive = getLoadedArchiveLoreSync().disciplines[ctx.selectedDiscipline.toLowerCase()]
     const discPretty = discArchive?.name ?? ctx.selectedDiscipline.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
     const discDesc = discArchive?.description ?? ''
-    const heroInt = snap?.actor.attributes.intelligence ?? 8
-    const invItems = ctx.getUnifiedInventoryItems?.() ?? snap?.actor.inventory ?? []
+    const heroInt = attrs.intelligence ?? 8
+    const invItems = compGear
+      ? [...compGear.equipped.values(), ...compGear.pack]
+      : (ctx.getUnifiedInventoryItems?.() ?? snap?.actor.inventory ?? [])
     const manualBonus = computeDisciplineManualBonus(invItems, ctx.selectedDiscipline, heroInt)
-    const expertise = Math.min(100, learnedDegrees * 14 + manualBonus)
+    const techAptBonus = Math.max(0, -effAptitude)
+    const expertise = Math.min(100, learnedDegrees * 14 + manualBonus + (learnedDegrees > 0 || manualBonus > 0 ? techAptBonus : 0))
     const fallbackList =
       (ctx.archiveSchematics?.degreePartsByDiscipline[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS[ctx.selectedDiscipline] ?? FALLBACK_DEGREE_PARTS.herbology!)
     const humanPart = (raw: string, fallback: string): string => {
@@ -545,7 +630,7 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             .slice(0, 7)
             .map((sc, idx) => {
               const unlocked = idx < learnedDegrees
-              const canLearnNext = idx === learnedDegrees
+              const canLearnNext = !compProf && idx === learnedDegrees
               const [fbA, fbB] = fallbackList[idx] ?? ['Component A', 'Component B']
               const partA = humanPart(sc.ingredientA, fbA)
               const partB = humanPart(sc.ingredientB, fbB)

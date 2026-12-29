@@ -514,7 +514,8 @@ test('fast-travel enforces +45 Magick-Aptitude Steam Train ban while permitting 
   }
 
   // Raise Magickal Aptitude >= +45 via spell learning and verify Steam Train refusal + Ship acceptance
-  runtime.executeCommand('adjust-gold', { delta: 0, xpDelta: 45000 }, ctxFor())
+  // (Retail xp_level.mes requires ~210k+ XP to earn 20+ CP for 10 Willpower + 10 Spells)
+  runtime.executeCommand('adjust-gold', { delta: 0, xpDelta: 250000 }, ctxFor())
   for (let i = 0; i < 10; i++) {
     runtime.executeCommand('allocate-attribute', { statId: 'willpower', delta: 1 }, ctxFor())
   }

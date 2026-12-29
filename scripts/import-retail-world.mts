@@ -1231,8 +1231,8 @@ export async function importFullRetailWorld(
             const a = Number.parseInt(parts[0]!, 10)
             const b = Number.parseInt(parts[1]!, 10)
             if (!Number.isFinite(a) || !Number.isFinite(b)) continue
-            if (ti === 0 && b < 1000) {
-              gold = [Math.max(0, a), Math.max(0, b)]
+            if (ti === 0 && (b < 1000 || (a >= 50 && b < 6000))) {
+              gold = [Math.max(0, Math.min(a, b)), Math.max(0, Math.max(a, b))]
             } else if (b >= 1000) {
               items.push({ chance: a, prototype: b })
             }

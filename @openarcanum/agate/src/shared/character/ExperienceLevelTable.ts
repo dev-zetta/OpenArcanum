@@ -104,6 +104,13 @@ export interface ExperienceMutableActor {
   fatiguePoints: number
   maxFatigue: number
   attributes: Partial<Record<AttributeId, number>>
+  purchasedHpPoints?: number
+  purchasedFatiguePoints?: number
+  bonusMaxHp?: number
+  bonusMaxFatigue?: number
+  baselineAttributes?: Record<string, number>
+  baselineSkills?: Record<string, number>
+  skills?: Readonly<Record<string, { readonly ranks: number }>>
 }
 
 export function advanceActorExperience(
@@ -127,15 +134,25 @@ export function advanceActorExperience(
     const lvAttrs = {} as Record<AttributeId, number>
     for (const id of ATTRIBUTE_IDS) lvAttrs[id] = actor.attributes[id] ?? 8
     const lvDerived = deriveCreatedStats(lvAttrs as Attributes, actor.level)
-    const hpGain = Math.max(levelsGained * 2, lvDerived.maxHealth - actor.maxHitPoints)
-    const ftGain = Math.max(levelsGained * 2, lvDerived.maxFatigue - actor.maxFatigue)
-    actor.maxHitPoints = Math.max(actor.maxHitPoints + levelsGained * 2, lvDerived.maxHealth)
-    actor.maxFatigue = Math.max(actor.maxFatigue + levelsGained * 2, lvDerived.maxFatigue)
+    const targetMaxHp =
+      lvDerived.maxHealth + 4 * (actor.purchasedHpPoints ?? 0) + (actor.bonusMaxHp ?? 0)
+    const targetMaxFt =
+      lvDerived.maxFatigue + 4 * (actor.purchasedFatiguePoints ?? 0) + (actor.bonusMaxFatigue ?? 0)
+    const hpGain = Math.max(levelsGained * 2, targetMaxHp - actor.maxHitPoints)
+    const ftGain = Math.max(levelsGained * 2, targetMaxFt - actor.maxFatigue)
+    actor.maxHitPoints = Math.max(actor.maxHitPoints + levelsGained * 2, targetMaxHp)
+    actor.maxFatigue = Math.max(actor.maxFatigue + levelsGained * 2, targetMaxFt)
     if (actor.hitPoints > 0) {
       actor.hitPoints = Math.min(actor.maxHitPoints, actor.hitPoints + hpGain)
       if (actor.fatiguePoints > 0) {
         actor.fatiguePoints = Math.min(actor.maxFatigue, actor.fatiguePoints + ftGain)
       }
+    }
+    actor.baselineAttributes = { ...lvAttrs }
+    if (actor.skills) {
+      actor.baselineSkills = Object.fromEntries(
+        Object.entries(actor.skills).map(([k, v]) => [k, v?.ranks ?? 0]),
+      )
     }
   }
   return { levelsGained, pointsAwarded, newLevel: actor.level }

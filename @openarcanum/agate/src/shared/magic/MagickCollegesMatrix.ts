@@ -93,12 +93,21 @@ export default class MagickCastingEngine {
   readonly #itemMana = new Map<string, { current: number; max: number }>()
   #nextInstance = 1
 
-  learnSpell(actorId: string, spellId: number, willpower: number, intelligence = 8): void {
+  learnSpell(actorId: string, spellId: number, willpower: number, intelligence = 8, actorLevel?: number): void {
     const spell = getCollegeSpell(spellId)
     if (intelligence < 5) {
       throw Object.assign(new Error(`Cannot learn ${spell.name}: Intelligence must be at least 5`), {
         code: 'INSUFFICIENT_INTELLIGENCE',
       })
+    }
+    if (actorLevel !== undefined) {
+      const minLevels = [1, 1, 5, 10, 15] as const
+      const minLv = minLevels[spell.tier - 1] ?? 15
+      if (actorLevel < minLv) {
+        throw Object.assign(new Error(`${spell.name} requires Character Level ${minLv}`), {
+          code: 'INSUFFICIENT_LEVEL',
+        })
+      }
     }
     if (willpower < spell.willpowerRequired) {
       throw Object.assign(new Error(`${spell.name} requires Willpower ${spell.willpowerRequired}`), {
