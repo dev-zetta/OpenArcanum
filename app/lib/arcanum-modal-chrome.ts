@@ -78,6 +78,96 @@ function buildSeamlessWoodTile(img: HTMLImageElement): string | null {
   }
 }
 
+function sliceBrassFiligreeToDataUrl(
+  img: HTMLImageElement,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+): string | null {
+  if (typeof document === 'undefined' || img.naturalWidth < sx + sw || img.naturalHeight < sy + sh) {
+    return null
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = sw
+  canvas.height = sh
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+
+  try {
+    const imgData = ctx.getImageData(0, 0, sw, sh)
+    const d = imgData.data
+    const isBrass = new Uint8Array(sw * sh)
+
+    // Pass 1: classify warm golden-brass filigree pixels vs dark wood grain background.
+    // Brass in MPCreateChatRoomBackground has strong yellow chroma (R-B >= 42, G-B >= 22)
+    // or bright specular brass highlights (R >= 135, G >= 105, R-B >= 30).
+    for (let i = 0; i < sw * sh; i++) {
+      const o = i * 4
+      const r = d[o] ?? 0
+      const g = d[o + 1] ?? 0
+      const b = d[o + 2] ?? 0
+      const rb = r - b
+      const gb = g - b
+      if ((rb >= 42 && gb >= 22 && r >= 68) || (r >= 135 && g >= 105 && rb >= 30)) {
+        isBrass[i] = 1
+      }
+    }
+
+    // Pass 2: preserve crisp dark bevel/shadow pixels immediately adjacent (1-2px) to brass
+    // while keying out the surrounding opaque wood rectangle to transparent alpha.
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const idx = y * sw + x
+        const o = idx * 4
+        if (isBrass[idx]) {
+          d[o + 3] = 255
+          continue
+        }
+        let near1 = false
+        let near2 = false
+        for (let dy = -2; dy <= 2 && !near1; dy++) {
+          const ny = y + dy
+          if (ny < 0 || ny >= sh) continue
+          for (let dx = -2; dx <= 2; dx++) {
+            const nx = x + dx
+            if (nx < 0 || nx >= sw) continue
+            if (isBrass[ny * sw + nx]) {
+              if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+                near1 = true
+                break
+              }
+              near2 = true
+            }
+          }
+        }
+        if (near1) {
+          // Dark engraved bevel/edge pixel right beside brass
+          const lum = ((d[o] ?? 0) + (d[o + 1] ?? 0) + (d[o + 2] ?? 0)) / 3
+          d[o] = Math.round((d[o] ?? 0) * 0.45)
+          d[o + 1] = Math.round((d[o + 1] ?? 0) * 0.45)
+          d[o + 2] = Math.round((d[o + 2] ?? 0) * 0.45)
+          d[o + 3] = lum < 55 ? 210 : 140
+        } else if (near2) {
+          d[o] = 10
+          d[o + 1] = 8
+          d[o + 2] = 6
+          d[o + 3] = 72
+        } else {
+          d[o + 3] = 0
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0)
+    return canvas.toDataURL('image/png')
+  } catch {
+    return null
+  }
+}
+
 /**
  * Publishes authentic Arcanum bitmap modal chrome slices onto `:root` CSS custom properties
  * using offscreen canvas synthesis (zero extra DOM `<canvas>` elements).
@@ -110,15 +200,14 @@ export function ensureArcanumModalChrome(): Promise<void> {
     }
 
     if (createRoom) {
-      // Crisp Art Nouveau brass filigree corners from mpcreatechatroombackground.png (286x394)
+      // Transparent-keyed Art Nouveau brass filigree corners from mpcreatechatroombackground.png (286x394).
+      // Top rails sit at y=12..15, left rail at x=13..17, right rail at x=267..271, bottom rail at y=359..362.
       const w = createRoom.naturalWidth
       const h = createRoom.naturalHeight
-      const cw = 36
-      const ch = 40
-      const ul = sliceToDataUrl(createRoom, 2, 10, cw, ch)
-      const ur = sliceToDataUrl(createRoom, w - cw - 2, 10, cw, ch)
-      const ll = sliceToDataUrl(createRoom, 2, h - ch - 28, cw, ch)
-      const lr = sliceToDataUrl(createRoom, w - cw - 2, h - ch - 28, cw, ch)
+      const ul = sliceBrassFiligreeToDataUrl(createRoom, 3, 11, 38, 46)
+      const ur = sliceBrassFiligreeToDataUrl(createRoom, w - 41, 11, 38, 46)
+      const ll = sliceBrassFiligreeToDataUrl(createRoom, 8, h - 64, 34, 36)
+      const lr = sliceBrassFiligreeToDataUrl(createRoom, w - 42, h - 64, 34, 36)
       if (ul) root.style.setProperty('--oa-arcanum-corner-ul', `url("${ul}")`)
       if (ur) root.style.setProperty('--oa-arcanum-corner-ur', `url("${ur}")`)
       if (ll) root.style.setProperty('--oa-arcanum-corner-ll', `url("${ll}")`)
