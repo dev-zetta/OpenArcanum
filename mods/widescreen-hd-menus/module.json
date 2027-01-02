@@ -1,0 +1,28 @@
+{
+  "author": "OpenArcanum",
+  "conflicts": [],
+  "contentProfile": "arcanum-1074-full-v1",
+  "dependencies": [],
+  "description": "2x HD super-resolved and outpainted 21:9 widescreen menu backgrounds and frames.",
+  "engineProtocol": [
+    52,
+    99
+  ],
+  "entryMapId": "Arcanum1-024-fixed",
+  "format": "openarcanum-module",
+  "id": "mod:widescreen-hd-menus",
+  "isMapOnly": true,
+  "loadOrder": 5,
+  "maps": [
+    "Arcanum1-024-fixed"
+  ],
+  "name": "Widescreen HD Menus",
+  "rulesProfile": "source-native-unified-v1",
+  "semver": "1.0.0",
+  "tags": [
+    "ui",
+    "hd",
+    "widescreen"
+  ],
+  "version": 1
+}
