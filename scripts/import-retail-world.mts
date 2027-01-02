@@ -89,6 +89,7 @@ import {
   type OriginalScript,
 } from '@openarcanum/original-formats/scripts/BinaryScript'
 import { buildArtAtlases } from '../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs'
+import { applyUiSpriteTextBlanking } from '../@openarcanum/asset-converter/dist/src/art/UiSpriteTextBlanking.cjs'
 import {
   GroundFacadeSheetPacker,
   buildGroundTileMegaAtlas,
@@ -209,6 +210,8 @@ export interface ImportRetailOptions {
   readonly compression?: OamodTextCompression
   /** Verify pinned retail 1.0.7.4 SHA-256 hashes (true by default; set false for synthetic test fixtures). */
   readonly verifyRetailHashes?: boolean
+  /** Character encoding of retail `.dlg` and `.mes` source files (`windows-1252` default; use `windows-1250`, `windows-1251`, `windows-1253`, `windows-1257`, or `utf-8` for localized EU installs). */
+  readonly sourceEncoding?: 'windows-1252' | 'windows-1250' | 'windows-1251' | 'windows-1253' | 'windows-1257' | 'utf-8'
 }
 
 export interface GuiSpriteFrameEntry {
@@ -250,6 +253,7 @@ const PNG_IEND = writePngChunk('IEND', Buffer.alloc(0))
 function encodeHorizontalArtStripPng8(
   artBytes: Uint8Array,
   sourceEntry: string,
+  normSpriteKey?: string,
 ): {
   readonly png: Buffer
   readonly frames: readonly GuiSpriteFrameEntry[]
@@ -273,12 +277,18 @@ function encodeHorizontalArtStripPng8(
   const stride = totalWidth + 1
   const rows = Buffer.alloc(stride * maxHeight)
   let offsetX = 0
+  let frameIndex = 0
   for (const frame of decoded.frames) {
     if (frame.width <= 0 || frame.height <= 0) continue
+    const framePixels = normSpriteKey ? Uint8Array.from(frame.indices) : frame.indices
+    if (normSpriteKey) {
+      applyUiSpriteTextBlanking(normSpriteKey, frameIndex, framePixels, frame.width, frame.height)
+    }
     for (let y = 0; y < frame.height; y++) {
-      rows.set(frame.indices.subarray(y * frame.width, (y + 1) * frame.width), y * stride + 1 + offsetX)
+      rows.set(framePixels.subarray(y * frame.width, (y + 1) * frame.width), y * stride + 1 + offsetX)
     }
     offsetX += frame.width
+    frameIndex++
   }
 
   const ihdr = Buffer.alloc(13)
@@ -399,7 +409,7 @@ async function writeGuiOamodArchive(
       if (!sup) continue
       try {
         const bytes = await readSupplierBytes(game, sup)
-        const strip = encodeHorizontalArtStripPng8(bytes, item.resourceKey)
+        const strip = encodeHorizontalArtStripPng8(bytes, item.resourceKey, item.normKey)
         if (!strip) continue
         const spritePath = `gui/sprites/${item.normKey}.png`
         guiWriter.addEntry({ path: spritePath, data: strip.png, compression: 'store' })
@@ -844,6 +854,7 @@ export async function importFullRetailWorld(
   const mapSelection = options?.maps ?? 'entry'
   const includeArt = options?.includeArt ?? false
   const includeGui = options?.includeGui ?? true
+  const sourceEncoding = options?.sourceEncoding ?? 'windows-1252'
 
   const game = await realpath(gameDir)
   await mkdir(path.dirname(path.resolve(outDir)), { recursive: true })
@@ -1439,6 +1450,7 @@ export async function importFullRetailWorld(
               const parsed = parseOriginalDialogue(bytes, {
                 sourceEntry: dlgKey,
                 sourceProfile: RETAIL_FULL_PROFILE,
+                encoding: sourceEncoding,
               })
               dlgWriter.addEntry({ path: outPath, data: jsonBytes(parsed) })
               dialoguePathById.set(parsed.id, outPath)
@@ -1450,7 +1462,7 @@ export async function importFullRetailWorld(
                 strict: true,
               })
             } catch {
-              const indexed = indexDialogue(bytes, dlgKey)
+              const indexed = indexDialogue(bytes, dlgKey, sourceEncoding)
               dlgWriter.addEntry({
                 path: outPath,
                 data: jsonBytes({ format: 'openarcanum-dialogue-indexed', version: 1, ...indexed }),
@@ -3254,6 +3266,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       'ground-atlas-only': { type: 'boolean', default: false },
       'world-atlases-only': { type: 'boolean', default: false },
       'actor-atlases-only': { type: 'boolean', default: false },
+      'source-encoding': { type: 'string', default: 'windows-1252' },
       force: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       compression: { type: 'string', default: 'zstd' },
@@ -3345,6 +3358,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       includeTownmaps: allModern || Boolean(values['include-townmaps']),
       ...(values['modern-out'] ? { modernAssetsOutDir: String(values['modern-out']) } : {}),
       ...(values['movies-out'] ? { moviesOutDir: String(values['movies-out']) } : {}),
+      sourceEncoding: (values['source-encoding'] as ImportRetailOptions['sourceEncoding']) ?? 'windows-1252',
       compression: comp,
     })
       .then(summary => console.info(JSON.stringify(summary, null, 2)))
