@@ -6,18 +6,14 @@ those notices or grant rights to original Arcanum assets.
 
 | Component                                       | Included location                                                      | License / notice                                                                                                                                                                        |
 | ----------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| dat.gui                                         | `vendor/dat.gui/`                                                      | Apache-2.0; [license](vendor/dat.gui/LICENSE).                                                                                                                                          |
-| Ember Shopify draggable shim                    | `vendor/ember-cli-shopify-draggable-shim/`                             | MIT; [license](vendor/ember-cli-shopify-draggable-shim/LICENSE.md).                                                                                                                     |
-| Pixi filters                                    | `@openarcanum/agate/vendor/pixi-filters/`                              | MIT; [license](%40openarcanum/agate/vendor/pixi-filters/LICENSE), including the bundled package's notice.                                                                               |
 | PSON                                            | `@openarcanum/agate/src/libs/PSON/`                                    | Apache-2.0; [license](%40openarcanum/agate/src/libs/PSON/LICENSE). Source credits Daniel Wirtz and Andrew Sun.                                                                          |
 | Isometric projection code                       | `@openarcanum/agate/src/client/isometric/Isometric.ts`                 | Lewis Lane's MIT notice is retained in the source.                                                                                                                                      |
 | Lance-derived engine/network/serialization code | AGate client, server, synchronization, world and serialization modules | Apache-2.0; [upstream license](licenses/Lance-Apache-2.0.txt), [upstream project](https://github.com/lance-gg/lance). These modules have been modified and reorganized for OpenArcanum. |
 
-Other installed dependencies are obtained through package manifests and retain
-their own licenses. Recovered dat.gui, draggable-shim and Pixi-filter vendor
-copies remain with their source/notices for provenance; the current active
-libraries are resolved through npm and the root lockfile. Dependency directories
-and third-party Git histories are not imported as first-party project history.
+Other installed dependencies (including `dat.gui`, `@shopify/draggable`, and
+`pixi-filters`) are obtained through package manifests and retain their own
+licenses. Dependency directories and third-party Git histories are not imported
+as first-party project history.
 
 The Linux alpha AppImage embeds the unmodified AppImage Type 2 runtime from
 tag `20251108`. The AppImage includes its MIT license and the upstream notices

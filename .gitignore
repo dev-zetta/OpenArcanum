@@ -5,8 +5,6 @@ dist/
 # Licensed vendored runtime builds are distributed with their source/notices.
 !/@openarcanum/agate/src/libs/PSON/dist/
 !/@openarcanum/agate/src/libs/PSON/dist/**
-!/@openarcanum/agate/vendor/pixi-filters/bundle/dist/
-!/@openarcanum/agate/vendor/pixi-filters/bundle/dist/**
 _dist/
 _public/
 electron-out/
@@ -96,3 +94,7 @@ package.json.ember-try
 
 # Local Graphify knowledge graph output
 graphify-out/
+
+# Private local devlog workspace tooling and skills
+/skills/
+/tools/devlog/

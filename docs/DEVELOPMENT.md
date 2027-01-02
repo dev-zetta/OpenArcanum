@@ -2273,10 +2273,9 @@ provided through the environment when deliberately working on that integration.
 It remains unvalidated. `.env.example` is a reference file and is not
 automatically loaded. Do not commit credentials or generated tokens.
 
-Own FlatBuffers schemas remain under
-`@openarcanum/agate/src/shared/entity/schemas`. `generate_flatbuffers.sh` uses a
-`flatc` executable on PATH; the appropriate compiler version still needs to be
-recorded. The full historical FlatBuffers checkout/build is not distributed.
+Network packet FlatBuffers schemas live under
+`@openarcanum/agate/src/shared/network/authority_packets.fbs` and are handled in
+TypeScript by `UdpFlatBuffersCodec.ts`.
 
 ## Known implementation boundaries
 

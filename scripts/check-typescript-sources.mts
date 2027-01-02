@@ -25,14 +25,13 @@ let sources = 0
 async function check(directory: string): Promise<void> {
   for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
     const relative = `${directory}/${entry.name}`
-    // The bundled PSON library and FlatBuffers output are upstream/generated.
+    // The bundled PSON library is upstream.
     if (
       relative === '@openarcanum/agate/src/libs/PSON' ||
       relative === 'examples/inventory-workshop/data/scripts' ||
       relative === 'examples/travel-workshop/data/scripts' ||
       relative === 'examples/creation-workshop/data/scripts' ||
-      relative === 'examples/combat-workshop/data/scripts' ||
-      relative === '@openarcanum/agate/src/shared/entity/schemas/entity_generated.js'
+      relative === 'examples/combat-workshop/data/scripts'
     )
       continue
     if (entry.isDirectory()) {
