@@ -161,7 +161,7 @@
     "cash-dom": "8.1.5",
     "decorator-transforms": "2.4.0",
     "effect": "4.2.1",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "ember-cli": "7.5.0",
     "ember-cli-babel": "8.3.2",
     "ember-cli-htmlbars": "7.0.1",
