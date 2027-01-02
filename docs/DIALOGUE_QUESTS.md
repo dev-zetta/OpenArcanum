@@ -113,7 +113,7 @@ and mutable source flags. It restores that state with character purchases,
 script clock/RNG/attachment flags and matching AI v6 follower state. Older
 development saves reject. Original conversations require an explicit bounded
 `rules/OriginalConversations.json` descriptor; missing opt-in leaves owned
-modules unchanged. See [social source data and services](ORIGINAL_SOCIAL.md).
+modules unchanged. See [social source data and services](re/ORIGINAL_SOCIAL.md).
 
 An actual-source headless witness passes CH8 refusal, the normal CH9 purchase,
 recruitment, real movement, Wait/Unwait, dismissal/rejoin and same/fresh-host
@@ -129,7 +129,7 @@ Direct original followers now cross declared maps through exits and script
 teleports, retaining identity and their complete saved world partition. Waiting
 and dismissed migrants stay on their current maps, including fresh-host/client
 loads. Safe separate arrivals and atomic rollback are modern engine policies.
-[Spread Out (`SO`) and Stay Close (`SC`)](ORIGINAL_FOLLOWERS.md) now stage source
+[Spread Out (`SO`) and Stay Close (`SC`)](re/ORIGINAL_FOLLOWERS.md) now stage source
 flags and one-shot requests separately, preserving accepted child movement.
 Barter (`B`), the NPC sheet (`CE`) and the wine branch's SCR item destruction
 remain unsupported; those actions fault and roll back staged effects. Other NPC profiles, general reputation and

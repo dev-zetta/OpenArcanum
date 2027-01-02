@@ -36,7 +36,7 @@ compacted list and returns before another removal notification. Destruction
 still drops at the nested call's captured holder position. A surrounding reset
 does not move that tombstone again. This ordering is checked against exact
 `00466E00`, `00467860`, `0043CCA0` and `004415C0` evidence in the source-order
-[prefix notes](ORIGINAL_SOURCE_GROUND_ORDER.md#ordered-operations); the raw
+[prefix notes](re/ORIGINAL_SOURCE_GROUND_ORDER.md#ordered-operations); the raw
 field58 overlay is separate from this modern effective-parent projection.
 
 A named lookup uses the first matching **NAME** in the immediate owner inventory,

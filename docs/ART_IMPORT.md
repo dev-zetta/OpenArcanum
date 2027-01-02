@@ -3,7 +3,7 @@
 The active converter has a bounded 8-bpp ART reader and deterministic PNG atlas
 generation for every stored palette and direction. The renderer selects declared
 original palette slots, consumes action-frame metadata and resolves complete
-named eye-candy paths. This extends the [original format audit](ORIGINAL_FORMATS.md).
+named eye-candy paths. This extends the [original format audit](re/ORIGINAL_FORMATS.md).
 Bulk resource migration and original recoloring remain unfinished. The subsequent
 [Critter identity work](CRITTER_ARTWORK.md) repairs the verified male Elf metadata
 defect and adds original-ID import; other body/gender inconsistencies remain open.

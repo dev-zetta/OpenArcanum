@@ -81,7 +81,7 @@ transaction. Hover admission and the original description/requirement UI remain 
 caller's responsibility. This is not a replacement for `00441B60` description
 formatting.
 
-The [modern owner Examine panel](OBJECT_EXAMINE.md) now connects real Pixi
+The [modern owner Examine panel](../OBJECT_EXAMINE.md) now connects real Pixi
 hover to the live hook and source-backed base-description selector. A separate
 mandatory-delegate coordinator preserves original selected display/requirement
 ordering. Detailed original windows and requirement services remain incomplete; the

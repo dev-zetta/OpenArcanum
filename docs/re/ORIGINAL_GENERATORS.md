@@ -30,7 +30,7 @@ checks complete inherited facts, runtime Base/Container aliases, list order and
 the loaded source registry. Every loaded source container with a nonzero recipe
 must be declared. This preserves recipe identities and existing stock only: it
 does not execute recipes, refresh stock, unlock containers or authorize transfers.
-See [inventory admission and overlays](INVENTORY_RECOVERY.md#current-source-admission-and-overlays).
+See [inventory admission and overlays](../INVENTORY_RECOVERY.md#current-source-admission-and-overlays).
 
 ## Saved module calendar
 
@@ -429,7 +429,7 @@ enabled in this reviewed profile.
 
 Next, complete the current-source near-route witness and observe interior
 visibility through ordinary entry. Merchant dialogue and
-guarded purchases remain subsequent acceptance steps; see [barter](BARTER.md).
+guarded purchases remain subsequent acceptance steps; see [barter](../BARTER.md).
 
 ## World admission boundary
 

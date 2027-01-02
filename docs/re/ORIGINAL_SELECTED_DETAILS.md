@@ -3,7 +3,7 @@
 The optional owner Examine panel now projects the original Portal, Container
 and Scenery detail operations into the existing Ember interface. It can show a
 source-selected icon, lock/status text and current object HP alongside the
-[source-backed description](OBJECT_EXAMINE.md). This is a modern presentation
+[source-backed description](../OBJECT_EXAMINE.md). This is a modern presentation
 of those operations; the complete original selected window and requirement/AP
 preview remain unfinished.
 
@@ -33,7 +33,7 @@ Successful SAP_EXAMINE0 effects commit before default formatting, including a
 successful SkipDefault veto. SkipDefault suppresses the default text/details.
 A later unavailable detail is not permission to replay the hook. Unexpected
 postcommit formatting/publication faults retain the existing committed-fault
-acknowledgement behavior described in [Object Examine](OBJECT_EXAMINE.md).
+acknowledgement behavior described in [Object Examine](../OBJECT_EXAMINE.md).
 
 ## Current fields and ordered operations
 

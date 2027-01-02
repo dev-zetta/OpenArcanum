@@ -4,7 +4,7 @@ Original campaign quest rewards now share this ledger through distinct numeric
 quest IDs and guarded transaction staging. Rewards use hashed original quest
 definitions and a fixed difficulty; zero-XP completions still record a receipt.
 Checkpoint validation compares those receipts with the candidate campaign state,
-not the current live world. See [original campaign state](ORIGINAL_CAMPAIGN.md).
+not the current live world. See [original campaign state](re/ORIGINAL_CAMPAIGN.md).
 
 The [inventory workshop](../examples/inventory-workshop/README.md) now connects
 its [guide quest](DIALOGUE_QUESTS.md) to authoritative experience, level and

@@ -28,7 +28,7 @@ foreground slot. Hit, first-frame and native cancellation undo/retry are verifie
 See [native damage animation](#native-damage-animation-2026-11-03). Continuous
 fire is now exercised by the explicit native AI development profile, and
 schema-65 paused native checkpoints support the selected attack, projectile and
-damage state. See [native combat AI](NATIVE_COMBAT_AI.md) and
+damage state. See [native combat AI](../NATIVE_COMBAT_AI.md) and
 [native checkpoints](ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md). General public
 combat requests and client visual acceptance remain unfinished.
 
@@ -698,7 +698,7 @@ Still required for original ranged gameplay:
    actual original-data and native-renderer play checks.
 
 Primary extraction uses the supplied executable fingerprint documented in
-[ORACLE](ORACLE.md), with original headers for field identities. Private
+[ORACLE](../ORACLE.md), with original headers for field identities. Private
 decompilation, raw bodies, prototype bytes and extraction receipts remain in
 ignored local data. The implementation and owned tests remain redistributable.
 
@@ -3738,7 +3738,7 @@ Fatigue damage now stage in the same authoritative draft; TakingDamage23 keeps
 the real attacker, and the original Fatigue channel is preserved. SCRIPT60 uses
 the same setter through its own authenticated entry. Saved recovery uses80,000
 game milliseconds and the current Source Constitution-derived HealRate, with
-native effects and executable1..6 bounds. See [resource semantics](HEALTH_RECOVERY.md#original-source-fatigue-integration-2026-11-03).
+native effects and executable1..6 bounds. See [resource semantics](../HEALTH_RECOVERY.md#original-source-fatigue-integration-2026-11-03).
 
 Source scene464 repeats the original bow encounter with the same independently
 pinned checkpoint and owned pose/seed. Unchanged compiled `arcanum:1920` runs
@@ -3801,7 +3801,7 @@ raw-range name prefix and is retained as rejected evidence.
 
 This also corrects the previous preparatory note: the request writes descriptor
 words7/8, not11/12. The list's initial11 is recomputed from its present-row
-prefix. See [effect format details](formats/EFFECTS.md#native-damage-effects-animeyecandy).
+prefix. See [effect format details](../formats/EFFECTS.md#native-damage-effects-animeyecandy).
 
 Next is a genuine goal45 owner in the shared216-cell scheduler, with reversible
 PC foreground allocation, source-derived animation/frame/cleanup behavior and

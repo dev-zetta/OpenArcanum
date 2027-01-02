@@ -255,7 +255,7 @@ the staged source manifest.
 Both regions use native aggregates and the existing native inheritance path.
 Three town Food instances retain their type and their Generic prototype 15095.
 One previously reviewed unlisted weapon retains its exact source identity and
-ownership exception. [Native ground source census](ORIGINAL_GROUND_SOURCES.md)
+ownership exception. [Native ground source census](re/ORIGINAL_GROUND_SOURCES.md)
 
 ## Import and build the temple route scripts
 
@@ -301,7 +301,7 @@ With `--audio-source`, the assembler reads the sound settings from all 13
 retained original sectors. It copies the referenced PCM from the same stage
 and enables the start-hour calendar from the original GameInit. The alpha
 uses the occupied sector's settings as presentation defaults. Explicit
-script requests can override those defaults. [Sound scheme scope](ORIGINAL_SOUND_SCHEMES.md)
+script requests can override those defaults. [Sound scheme scope](re/ORIGINAL_SOUND_SCHEMES.md)
 
 To boot the authority with this world:
 

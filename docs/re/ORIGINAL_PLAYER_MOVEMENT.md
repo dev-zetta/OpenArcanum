@@ -121,7 +121,7 @@ the repeated whole-population work and multi-draft ticks need separate
 measurement after versioned invalidation is implemented. The subsequent
 word-only and same-sector Walk paths use the existing roster/allocation
 revisions and localized Light/Ground updates. Their bounded Electron results
-are recorded in [first alpha](FIRST_ALPHA.md#versioned-same-sector-walk-crossings).
+are recorded in [first alpha](../FIRST_ALPHA.md#versioned-same-sector-walk-crossings).
 This source audit alone makes no runtime or performance claim.
 
 ## Run intent and admission
@@ -235,7 +235,7 @@ policy in content identity. It requires the genuine Editor source capsule and
 complete selected motion suppliers; unrelated modules refuse it. The separate
 `--source-npc-agenda` flag requires that selected PC profile and privately
 forwards the fixed Source Motion/Run/Agenda policies. Neither flag changes
-default startup; the [training entry command](AI.md#experimental-desktop-entry)
+default startup; the [training entry command](../AI.md#experimental-desktop-entry)
 selects both explicitly.
 
 The v7 intention scope includes plain Move/Run, world-object Use approaches,
@@ -832,7 +832,7 @@ These are historical single-run diagnostics, not current generator-enabled
 performance measurements or a performance guarantee. Responsiveness remains
 unfinished; snapshot reads are timed separately.
 
-The [script loader](SCRIPTING.md#loading-and-authority) now retains verified
+The [script loader](../SCRIPTING.md#loading-and-authority) now retains verified
 modules for each session instead of rehashing loaded code on every resolution.
 It compiles the exact verified bytes and refuses resumed execution after
 teardown. Earlier verification passed all 20 loader, eight provenance and 31 unchanged

@@ -21,7 +21,7 @@ parity. Open the townmap before and after relocation, then save and rewind a
 checkpoint to check the retained discovery and terrain state.
 
 The independently authored MapList/JMP suppliers in `byte-source.cts` also
-provide three [source-backed jump tiles](../../docs/ORIGINAL_JUMP_POINTS.md):
+provide three [source-backed jump tiles](../../docs/re/ORIGINAL_JUMP_POINTS.md):
 
 | Source map and runtime tile | Destination                     |
 | --------------------------- | ------------------------------- |
@@ -38,7 +38,7 @@ the complete suppliers under `source/jumps/`. The existing authored eastern
 and western exits and both scripted waystones keep their distinct locations.
 The visible Electron jump scenario verifies the current-map jump, cross-map
 round trip, waystone Use and checkpoint rewind; see the
-[verification scope](../../docs/ORIGINAL_JUMP_POINTS.md#native-evidence-and-verification).
+[verification scope](../../docs/re/ORIGINAL_JUMP_POINTS.md#native-evidence-and-verification).
 
 Walking onto the eastern exit tile travels to the ochre expedition map. Open its door, defeat the guardian, take the relic and walk onto the western return tile. The guardian awards 100 XP once; showing the relic to the restored camp guide awards 200 XP once. The relic remains yours and can be moved into camp storage or dropped on either map. Object source IDs retain their authored origin even after the owner and current map change.
 

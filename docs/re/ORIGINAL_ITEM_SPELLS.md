@@ -157,7 +157,7 @@ integration remains unfinished.
 
 Retail actors use a separate source-backed profile in `AuthorityResources`;
 a merchant world cannot silently opt them into owned encounters. The selected
-profiles and current write limits are documented in [health recovery](HEALTH_RECOVERY.md).
+profiles and current write limits are documented in [health recovery](../HEALTH_RECOVERY.md).
 The spell implementation still needs coherent saved pending casts, restored
 object references and charge state, cancellation, effect lifetime and
 public/private replication. Generic salve gameplay, original Wine behavior

@@ -141,7 +141,7 @@ It rechecks all 24,939 pinned source inputs, 473 transitive artifacts and the
 prepared evidence after verification. Earlier failed or partial attempts remain
 preserved; this receipt identifies the accepted current tree.
 
-The separate [native query investigation](ORIGINAL_GROUND_QUERIES.md) documents
+The separate [native query investigation](re/ORIGINAL_GROUND_QUERIES.md) documents
 the remaining bootstrap obligations: actual VFS suppliers, absent or applied
 save overlays, aggregate retention, reference-induced sector loads and the
 event-pump boundary. The mutable oracle currently contains a `mobile.mdy` and

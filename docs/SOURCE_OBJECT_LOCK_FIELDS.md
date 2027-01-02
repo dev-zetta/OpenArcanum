@@ -3,7 +3,7 @@
 The server now captures initial lock fields for every loaded original Portal
 and Container. Original Portal permission reads use this verified content and
 enlist a passive source/allocation check before commit. This supplies the real
-field owners needed by the [lock state and timer implementation](ORIGINAL_OBJECT_LOCKS.md).
+field owners needed by the [lock state and timer implementation](re/ORIGINAL_OBJECT_LOCKS.md).
 
 The selected Source Native world now also installs a separate current lock/jam
 owner, joined to live References, ScriptEngine transactions, planning, permission

@@ -305,7 +305,7 @@ They also pass with the Run-notification v2 content marker. Those checks used
 schema 64/protocol 22. The current schema is 65/protocol 23; older schemas and
 content identities are rejected. The explicit paused native combat profile now
 joins ammunition with attack/projectile/fidget/damage restoration; see
-[the Server integration](ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md#public-server-integration).
+[the Server integration](re/ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md#public-server-integration).
 
 ## Read-only private inventory
 
@@ -365,7 +365,7 @@ isolated allocation, client placement and atomic refusal of modified Ammo type
 buckets during apply and rollback. Native artwork and UI acceptance remain
 separate from these authored presentation tests.
 
-The [original ranged-combat core](ORIGINAL_RANGED_COMBAT.md) now preserves the
+The [original ranged-combat core](re/ORIGINAL_RANGED_COMBAT.md) now preserves the
 release/impact split and the native debit order, including the trained Bow
 two-projectile path with one ammunition use. Its kernels and read-only Source
 weapon inputs are verified separately; the actual attack-slot and projectile /

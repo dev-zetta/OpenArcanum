@@ -160,7 +160,7 @@ These kernels are not yet installed as a retail DLG gift capability.
 Private source preparation separately verifies current/pristine runtime
 prototype3043 bytes, its native fields/attachments and actual Container ART.
 The original EXE's type25 table and processor are byte-backed. The subsequent
-[Container integration](ORIGINAL_JUNK_PILES.md) implements private allocation,
+[Container integration](re/ORIGINAL_JUNK_PILES.md) implements private allocation,
 ownership, live declared-module registration, save restoration and separate
 client rendering. Native query ordering, pile-collapse removal, actual decay
 scheduling/persistence and runtime control bindings still need authoritative

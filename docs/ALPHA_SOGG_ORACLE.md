@@ -65,7 +65,7 @@ same values in the 22 records covering the tested refusal, join and Wait
 paths. Reply 62 selects refusal 76 at Charisma 8, reply 44 requests ordinary
 admission and successful continuation 73 at Charisma 9, and reply 195 requests
 Wait and continues to 211. The complete files differ at records 81, 123, 126,
-and 214. [Dialogue analysis](ORIGINAL_DIALOGUE_AND_PARTY.md)
+and 214. [Dialogue analysis](re/ORIGINAL_DIALOGUE_AND_PARTY.md)
 
 Pinned Ghidra evidence shows that successful admission appends the same NPC to
 the active follower array and records the leader. Wait removes that entry,
@@ -73,7 +73,7 @@ retains the leader, sets the WaitHere bit, and schedules a game-time event
 for ordinary untrained Sogg. The unchanged native duration table and Sogg's
 prototype select two game hours. The executable's map-transition recursion
 also checks the WaitHere bit before admitting a follower to the move.
-[Follower rule evidence](ORIGINAL_DIALOGUE_AND_PARTY.md#mutable-party-ledger)
+[Follower rule evidence](re/ORIGINAL_DIALOGUE_AND_PARTY.md#mutable-party-ledger)
 
 The private receipts are under `local-data/test-results/2026-12-05-alpha-party/`.
 `ghidra/executable-proof.json` pins the recruitment, Wait and timer witnesses.

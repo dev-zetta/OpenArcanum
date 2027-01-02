@@ -80,14 +80,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   SCR133 through editable TS. Validated ART, client body projection and saved
   queued turns share the existing scheduler with Sogg's follower queue. Damage,
   AI and destruction retain their separate owners. See
-  [NPC bodies](docs/ORIGINAL_NPC_BODIES.md).
+  [NPC bodies](docs/re/ORIGINAL_NPC_BODIES.md).
 
 - Added independent Source NPC resource coordination for scripted HP/fatigue
   healing and native timed recovery without a Native combat peer or NPC
   movement/agenda owner. Recovery events retain their actual per-actor binding
   across save/load; original imported injuries do not invent timers. General
   damage, reactions and party resting remain open. See
-  [NPC resources](docs/ORIGINAL_NPC_RESOURCES.md).
+  [NPC resources](docs/re/ORIGINAL_NPC_RESOURCES.md).
 - Routed critical-hit interruption of a defender's queued goal53 turn through
   its existing animation cleanup owner, retaining the selected PC release and
   an exact consumed-word proof. Restoring a resulting NPC knockdown now retains
@@ -98,7 +98,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Generator registry refreshes preserve active standalone attack pins. Stance
   checkpoint2 retains the original unarmed item-trigger source and rejects a
   foreign actor handle. Independent damage/reactions and long-route
-  responsiveness remain open. See [player combat](docs/ORIGINAL_PLAYER_COMBAT.md#selected-target-approach-and-strike-initiation-2026-11-18).
+  responsiveness remain open. See [player combat](docs/re/ORIGINAL_PLAYER_COMBAT.md#selected-target-approach-and-strike-initiation-2026-11-18).
 
 - Enroll world-owned Source NPC experience pools from genuine startup metadata,
   expose their current values to defender reads, and restore them atomically
@@ -144,12 +144,12 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   FallDown and GetUp through the player’s own authoritative lifecycle. Retain
   generator registration leases and validate recovered player checkpoints with
   original collision rules. Rules208 identifies the change. See
-  [standalone fatigue](docs/ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18).
+  [standalone fatigue](docs/re/ORIGINAL_PC_EXHAUSTION.md#standalone-source-running-and-fatigue-2026-11-18).
 
 - Profile standalone combat walking and reject a raw-validation batching
   experiment that shows no meaningful speedup. Restore the engine unchanged;
   record the benchmark identity limitation and remaining performance gate in
-  [combat performance](docs/ORIGINAL_COMBAT_PERFORMANCE.md#standalone-combat-walk-raw-batch-experiment-2026-11-18).
+  [combat performance](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#standalone-combat-walk-raw-batch-experiment-2026-11-18).
 
 - Enable standalone Source player combat walking through original Walk7,
   path-turn53 and movement5. Retire and restore combat idle transactionally,
@@ -157,7 +157,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   movement references during original generator births. Validate Sogg's
   admitted NoFlee/Social flags in resource planning. Rules207 identifies the
   change. Combat Run, active movement saves and longer-route performance remain
-  open. See [combat walking](docs/ORIGINAL_PC_NATIVE_MOVEMENT.md#standalone-combat-walking-2026-11-18).
+  open. See [combat walking](docs/re/ORIGINAL_PC_NATIVE_MOVEMENT.md#standalone-combat-walking-2026-11-18).
 
 ## 2026-11-17
 
@@ -167,35 +167,35 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   scripted dialogue can leave this stance transactionally. Save standalone
   stance and idle provenance in PC checkpoint version 3; world schema 90 and
   rules 206 reject incompatible saves. See
-  [standalone stance](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#standalone-player-combat-stance-2026-11-17).
+  [standalone stance](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#standalone-player-combat-stance-2026-11-17).
 
 - Expose original4B3D90 combat-exit eligibility through a player-only Source
   read scope and the actual server vicinity services. Preserve native role
   checks, loaded NPC focus/fighting checks, goal19 refusal and transactional
   read cleanup. Source dialogue now uses this decision; an independent stance
   writer remains a subsequent milestone. Rules205 identifies the change. See
-  [eligibility](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#source-player-combat-exit-decision-2026-11-17).
+  [eligibility](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#source-player-combat-exit-decision-2026-11-17).
 
 - Let Source scripted dialogue interrupt actual standalone PC Walk/Run and
   retire its route in the same transaction. Keep the accepted location and
   screen offset while restoring Stand/frame0 and queuing facing. Idle motion
   checkpoint2 saves that offset; Source Ground/Light restoration uses it.
   Native idle placement remains centered. Rules204 identifies the change.
-  See [player interruption](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#player-walking-interruption-2026-11-17).
+  See [player interruption](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#player-walking-interruption-2026-11-17).
 
 - Keep recurring Follow callbacks healthy while an NPC waits at a door. Allow
   Source dialogue to cancel that genuine waiting task before opening, with
   transactional undo and checkpoint restoration; preserve an explicit refusal
   once the door action is executing. Exercise Sogg’s original inn door and
   actual Follow traversal. Rules203 identifies the change. See
-  [door navigation](docs/ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).
+  [door navigation](docs/re/ORIGINAL_FOLLOWERS.md#waiting-door-dialogue-and-recurrence-2026-11-17).
 
 - Allow Source conversations to interrupt genuine pending and moving hybrid
   Follow work transactionally. Preserve the NPC’s physical offset while
   restoring Stand and queuing actual facing. Compose cleanup, Party changes
   and rotation in one AI update; verify original Sogg dialogue, committed undo
   and active-turn restore. Rules202 pins the change. See
-  [follower interruption](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#follower-conversation-interruption-2026-11-17).
+  [follower interruption](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#follower-conversation-interruption-2026-11-17).
 
 - Enable original Source Talk and Dialog9 through independent player/NPC
   lifecycle owners. Preserve current Social hostility checks, real actor
@@ -203,14 +203,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Sogg’s original recruitment through the actual client session without a
   combat participant. Missing pose, cleanup and audio owners still refuse
   explicitly. Rules201 pins the change. See
-  [Source conversations](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-conversation-lifecycle-2026-11-17).
+  [Source conversations](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-conversation-lifecycle-2026-11-17).
 
 - Add independent Source player dialogue interruption and queued facing through
   the real player motion owner. Save active turns in a versioned PC payload
   joined to actual References and common scheduler cells; retain rollback,
   pause and restore behavior without creating a combat participant. Rules200
   identifies the change. Full Source conversation opening remains unfinished.
-  See [Source player turns](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-player-interruption-and-turning-2026-11-17).
+  See [Source player turns](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-player-interruption-and-turning-2026-11-17).
 
 - Execute original NPC dialogue admission through an independent Source owner.
   Read pending Social flags and genuine actor/scheduler inputs, interrupt
@@ -220,7 +220,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   resource profile in the client, preserving roster and timeline checks.
   Rules199 pins the change; full
   public multi-NPC Talk remains unfinished. See
-  [Source NPC admission](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-npc-admission-2026-11-17).
+  [Source NPC admission](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#independent-source-npc-admission-2026-11-17).
 
 - Add shared actor-state inputs for all admitted Source resource profiles.
   Preserve actual NoFlee/C2 flag words, canonical life, Script Off and location;
@@ -228,14 +228,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Use the shared read for follower facing and Native dialogue lifecycle checks
   while retaining separate execution-profile gates. Rules198 pins the change;
   independent multi-NPC dialogue remains unfinished. See
-  [Source actor inputs](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-source-actor-inputs-2026-11-17).
+  [Source actor inputs](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-source-actor-inputs-2026-11-17).
 
 - Share the original goal53 request sequence between PC dialogue facing and
   queued NPC turns. Preserve the second main-goal query and return native0
   when PC turn registration fails. Keep facing asynchronous and retain each
   actor owner's allocation, rotation and rollback machinery. Rules197 pins
   this behavior; broader multi-NPC dialogue inputs remain in progress. See
-  [turn request semantics](docs/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-original-turn-requests-2026-11-17).
+  [turn request semantics](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md#shared-original-turn-requests-2026-11-17).
 
 - Connect original Sogg follower warnings and departure text to live admission,
   attachment-31 overrides, queued facing and the dedicated bubble channel.
@@ -243,7 +243,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   fresh presentation sessions after load. Resolve examined names lazily and
   clear stale bubbles for native empty text. Protocol49 and rules196 identify
   the change; full native NPC AI and voiced dialogue remain open. See
-  [live follower speech](docs/ORIGINAL_FOLLOWER_LOYALTY.md#live-source-follower-speech-2026-11-17).
+  [live follower speech](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#live-source-follower-speech-2026-11-17).
 
 - Compose Party transitions and genuine queued follower facing in one final AI
   candidate. Validate retained turn cells during their initial delay, preserve
@@ -251,7 +251,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Exercise real Sogg registration, native word setters, committed undo and a
   post-apply fault across ten owners. Rules195 updates content identity; live
   warning/departure text, bubbles and audio remain open. See
-  [Party/facing transactions](docs/ORIGINAL_FOLLOWER_LOYALTY.md#party-changes-and-queued-facing-in-one-transaction-2026-11-17).
+  [Party/facing transactions](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#party-changes-and-queued-facing-in-one-transaction-2026-11-17).
 
 - Execute genuine queued Source follower facing through the shared animation
   scheduler while keeping the AI pose authoritative. Adopt the current idle
@@ -260,7 +260,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   deterministic fresh continuation. Reconstruct both critter flag words from
   their shared converted set. Rules194 updates content identity; live speech
   and same-draft party/facing composition remain open. See
-  [queued follower facing](docs/ORIGINAL_FOLLOWER_LOYALTY.md#native-queued-follower-facing-2026-11-17).
+  [queued follower facing](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#native-queued-follower-facing-2026-11-17).
 
 - Capture byte-verified standing art for recruitable Source Sogg independently
   of combat assets. Add a standing-only NPC importer with preserved edits and
@@ -268,7 +268,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   include its identity in checkpoint compatibility. Verify the original MOB/PRO,
   standing ART and all eight atlas directions. Rules193 updates content identity;
   queued turning and live follower speech remain open. See
-  [standing-art admission](docs/ORIGINAL_FOLLOWER_LOYALTY.md#follower-standing-art-admission-2026-11-17).
+  [standing-art admission](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#follower-standing-art-admission-2026-11-17).
 
 - Project Source follower art identities from accepted Stand/Walk/Run poses.
   Preserve the imported Visual and source body/palette selectors, expose the
@@ -276,7 +276,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   AI/Native word owners. Verify real Sogg Run frames, paused save/load and
   identical fresh-server continuation across54 checkpoint sections. Rules192
   changes content identity; queued follower-facing ownership remains open.
-  See [art projection scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#source-follower-art-projection-2026-11-17).
+  See [art projection scope](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#source-follower-art-projection-2026-11-17).
 
 - Share the original physical speech-facing prelude between the Source Lukan
   and Native dialogue hosts. Preserve dead/main-goal skips, priority3 ordering
@@ -285,7 +285,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   active/completed checkpoint restoration. Refresh the client speech lifecycle
   fixture to use the current protocol constant. Rules191 updates content identity;
   follower-facing ownership and live follower speech remain open. See
-  [shared facing scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#shared-physical-speech-prelude-2026-11-17).
+  [shared facing scope](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#shared-physical-speech-prelude-2026-11-17).
 
 - Implement original follower warning/departure text selection: native speaking
   admission, distinct reason ranges, lazy context ordering, NPC overrides,
@@ -293,7 +293,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   and distinguish empty native results from unsupported content faults.
   Verify owned kernels and160 private original-text cases. The live follower
   profile remains muted pending genuine queued facing and presentation;
-  see [speech selection scope](docs/ORIGINAL_FOLLOWER_LOYALTY.md#speech-selection-2026-11-17).
+  see [speech selection scope](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#speech-selection-2026-11-17).
 
 - Integrate saved automatic follower loyalty into the authoritative hybrid AI.
   Use genuine Follow/main-goal state, canonical Sogg resources and shared
@@ -303,7 +303,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   full spatial journal. Verify focused Source recruitment, automatic warning
   state/departure and actual Follow behavior. Warning speech, complete native
   orchestration and full-world replay remain open; see
-  [follower scope and diagnostics](docs/ORIGINAL_FOLLOWER_LOYALTY.md#automatic-hybrid-runtime-2026-11-17).
+  [follower scope and diagnostics](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md#automatic-hybrid-runtime-2026-11-17).
 
 - Implement the native follower noncombat branch with wait/main-goal gates,
   ignored-capacity admission, refused-departure continuation and distinct
@@ -313,7 +313,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   changes content identity; saved formats retain their versions. Fresh Ghidra
   evidence confirms the existing near-goal wait, including true/false row
   ordering; automatic event10 and speech integration remain open. See
-  [follower loyalty](docs/ORIGINAL_FOLLOWER_LOYALTY.md).
+  [follower loyalty](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md).
 
 - Implement the original follower leader-warning primitive with native lazy
   bypasses, reaction/alignment thresholds and marker consumption. Make negative
@@ -322,7 +322,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   owned authority behavior and a real Sogg primitive/save replay against fresh
   Ghidra exports. Rules188 changes content identity; automatic NPC scheduling,
   departures and warning speech remain subsequent work. See
-  [follower loyalty](docs/ORIGINAL_FOLLOWER_LOYALTY.md).
+  [follower loyalty](docs/re/ORIGINAL_FOLLOWER_LOYALTY.md).
 
 - Apply original quest alignment rewards with signed32 addition, native bounds
   and direct-follower leader/good/bad recheck flags. Preserve reaction flags
@@ -356,35 +356,35 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Verify rollback, default/veto checkpoints, fresh continuation and dead timer
   expiry. World89, Native25, PC-death schema3 and protocol48 retain their formats;
   rules185 rejects earlier development saves. See
-  [incoming arrows](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
+  [incoming arrows](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
 - Join lethal NPC arrows, the unconscious player's combat exit and its fallen
   body in one authoritative spatial/light transaction. Preserve FallDown while
   clearing default-death combat selectors; a Dying veto retains combat mode and
   ready artwork. Verify falling/prone rollback, warm/fresh checkpoints and dead
   timer expiry. World89, Native25, PC-death schema3 and protocol48 retain their
   formats; rules184 rejects earlier development saves. See
-  [incoming arrows](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
+  [incoming arrows](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
 - Handle lethal scripted HP damage after exhaustion queues62 and before its
   first body word. Retire the actual pending allocation and select death ART
   from Stand; a Dying veto preserves the independent FallDown. Verify rollback,
   default/veto checkpoints, fresh continuation and dead timer expiry. World89,
   Native25, PC-death schema3 and protocol48 retain their formats; rules183
   rejects earlier development saves. See
-  [pending FallDown death](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#death-before-falldown-begins).
+  [pending FallDown death](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#death-before-falldown-begins).
 - Connect the real NPC bow's lethal damage to death of the selected noncombat,
   unconscious player. Join the unchanged fallen-body handoff and projectile
   motion in one spatial receipt; preserve Dying veto, rollback and checkpoints.
   Keep combat-exit and changing-artwork impact combinations gated. World89,
   Native25, PC-death schema3 and protocol48 retain their formats; rules182
   rejects earlier development saves. See
-  [incoming arrows](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
+  [incoming arrows](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md#incoming-arrows).
 - Handle lethal scripted HP damage during in-place62→63 recovery using the
   current GetUp frame's cleanup, while preserving initialized62 DATA. Default
   death restores standing before selecting death ART; a Dying12 veto retains
   the independent recovery allocation. Verify pending/running cases, rollback
   and fresh checkpoints. World89/Native25, PC-death schema3 and protocol48
   retain their formats; rules181 rejects earlier development saves. See
-  [death during recovery](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
+  [death during recovery](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
 - Support negative scripted fatigue damage that wakes the selected player while
   FallDown62 is pending or running. Preserve its allocation and initialized DATA
   while its original terminal check replaces62 with GetUp63; do not issue the
@@ -392,7 +392,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   completion. Keep direct wake from a retired prone body gated, with explicit
   healing available. World89/Native25 and protocol48 retain their formats;
   rules180 rejects earlier development saves. See
-  [player exhaustion and recovery](docs/ORIGINAL_PC_EXHAUSTION.md).
+  [player exhaustion and recovery](docs/re/ORIGINAL_PC_EXHAUSTION.md).
 - Finish the paused unconscious-death verification: ten original-data replays,
   463 focused regressions and a complete production build. Preserve separately
   authored desktop recording changes and unchanged original game/script data.
@@ -402,7 +402,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   malformed-save rejection, pause and fresh-server continuation, including dead
   recovery-event expiry. Keep World89/Native25, PC-death schema3 and protocol48;
   rules179 rejects earlier development saves. See
-  [unconscious death and recovery](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
+  [unconscious death and recovery](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
 
 ## 2026-11-15
 
@@ -414,7 +414,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   outcomes through rollback and fresh checkpoints. World89, Native25,
   PC-death schema3 and rules178 reject older development saves; protocol48
   retains its format. Incoming fatal combat combinations remain open.
-  See [unconscious death](docs/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
+  See [unconscious death](docs/re/ORIGINAL_PC_UNCONSCIOUS_DEATH.md).
 - Let the selected Native NPC's real arrows damage an unconscious player while
   preserving FallDown/prone artwork. Implement combat entry's original CanAct
   false return and read actual player goal slots during impact notification.
@@ -422,7 +422,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   arbitration. Verify rollback, unconscious checkpoints and saved recovery.
   Keep World88/Native24 and protocol48; rules177 reject earlier development
   saves. Other unconscious melee, critical and death combinations remain open.
-  See [player exhaustion](docs/ORIGINAL_PC_EXHAUSTION.md).
+  See [player exhaustion](docs/re/ORIGINAL_PC_EXHAUSTION.md).
 - Support nonfatal scripted damage and healing on the selected unconscious
   player, preserving falling/prone artwork and the original recovery deadline.
   Heal through zero without waking, then construct GetUp when fatigue becomes
@@ -430,7 +430,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Verify negative-fatigue checkpoints, seven-owner rollback and fresh-load
   standing completion. Keep World88/Native24 and protocol48; rules176 reject
   earlier development saves. Combat damage and lethal scripted damage while
-  unconscious remain gated. See [player exhaustion](docs/ORIGINAL_PC_EXHAUSTION.md).
+  unconscious remain gated. See [player exhaustion](docs/re/ORIGINAL_PC_EXHAUSTION.md).
 - Allow genuine fatigue recovery to interrupt an unfinished player FallDown62
   through the original equal-priority constructor and defining cleanup. Cancel
   the old allocation/event and transfer its visible body to a separately
@@ -445,7 +445,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   invalid-save rejection. Confirm the recovery call chain in Ghidra. World88,
   Native24 and rules174 reject older saves; protocol48 retains its format.
   Spell cancellation, worn triggers and other unconsciousness paths remain
-  gated. See [player exhaustion](docs/ORIGINAL_PC_EXHAUSTION.md).
+  gated. See [player exhaustion](docs/re/ORIGINAL_PC_EXHAUSTION.md).
 - Share the original ordered absolute-fatigue setter between PC and NPC
   Resource writers. Add17 focused cases for exhaustion side-effect ordering,
   recovery, prototype guards and transactional failures. Revalidate eight
@@ -461,7 +461,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Verify centered completion, public combat exit and forward/reverse effects
   on the combat-ready running body. World87/Native23 and rules173 reject older
   development saves; protocol48 retains its format. Exhaustion and movement
-  lifecycle cancellation remain unfinished. See [player running fatigue](docs/ORIGINAL_PC_RUNNING_FATIGUE.md).
+  lifecycle cancellation remain unfinished. See [player running fatigue](docs/re/ORIGINAL_PC_RUNNING_FATIGUE.md).
 - Fix a scripted dialogue fault reproduced with the frozen previous engine.
   A stationary PC53 cleanup can supply target reads in the same World and
   draft; the finalizer joins the genuine PC and speaker word owners around
@@ -481,7 +481,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   project-local scratch files and existing resource limits; split long replays
   through unmodified checkpoints. Combat movement,
   broader interaction approaches and visual qualification remain open. See
-  [native player movement](docs/ORIGINAL_PC_NATIVE_MOVEMENT.md).
+  [native player movement](docs/re/ORIGINAL_PC_NATIVE_MOVEMENT.md).
 - Fix the simulation stopping when Invigorator expires on a running player.
   The effect scale gate now accepts authenticated selected-player Walk/Run
   frames, following the original race selector independently of animation.
@@ -498,7 +498,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   native refusal of two pending Invigorators, queue undo/fault and same/fresh
   checkpoint restoration. Keep the player casting-busy rule. Rules171 changes
   content identity; World85, Native21 and protocol48 keep their formats.
-  See [item-spell batches](docs/ORIGINAL_SPELL_BATCHES.md).
+  See [item-spell batches](docs/re/ORIGINAL_SPELL_BATCHES.md).
 
 - Enable public Salve and Invigorator self use for the declared original Source
   player. Keep PC healing, effect causes, maxima and casting references under
@@ -507,7 +507,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Add original-data checks for a scripted wound, self healing, timed buff,
   NoStack, transaction rollback and same/fresh checkpoint continuations.
   World85/rules170 reject preceding development saves; protocol48 remains.
-  See [consumable spells](docs/ORIGINAL_INVIGORATOR_USE.md).
+  See [consumable spells](docs/re/ORIGINAL_INVIGORATOR_USE.md).
 
 - Add authoritative technical-discipline learning for an explicitly declared
   original Source PC: sequential degrees, native Intelligence gates, one shared
@@ -527,7 +527,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   The first profile covers the declared Source PC and expertise-only
   effects; placed manual MOBs, NPC effects, degree purchases, active PC speed
   writers, other effect families and Wine parity remain open.
-  See [effects and manuals](docs/ORIGINAL_EFFECT_MUTATION.md).
+  See [effects and manuals](docs/re/ORIGINAL_EFFECT_MUTATION.md).
 
 - Add executable-backed SCR77/78 effect host dispatch and readable add/remove
   APIs, with full-set operand ordering and transactional faults. Add native
@@ -536,7 +536,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Implement attested SCR81 calls to current non-Use/non-Trap attachment entries,
   preserving saved counters and same-draft script replacement/removal.
   The initial kernel precedes the Source manual integration above.
-  See [effects and manuals](docs/ORIGINAL_EFFECT_MUTATION.md).
+  See [effects and manuals](docs/re/ORIGINAL_EFFECT_MUTATION.md).
 
 - Add original SCR94 and readable per-item Written start APIs, backed by a
   transactional world owner and saved original-source identities. Held readers
@@ -544,7 +544,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Panarii pamphlet/Insert1832 fixture and an owned editable example. World76 and
   rules152 reject earlier development saves; protocol43 remains. Null-handle
   native behavior, placed pamphlet MOB coverage, Generic technical manual
-  effects and Wine parity remain open. See [saved Written state](docs/ORIGINAL_WRITTEN_READER.md#saved-written-start-fields).
+  effects and Wine parity remain open. See [saved Written state](docs/re/ORIGINAL_WRITTEN_READER.md#saved-written-start-fields).
 
 - Add transactional original SCR64/65/114 book, image and plaque displays and
   readable `showBook`, `showImage`, `showPlaque` SDK calls. Add declared original
@@ -553,7 +553,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   for original display entries, rollback, privacy and save/load. Protocol43 and
   rules151 reject earlier development saves. Technical manuals' Generic item
   hooks/stat effects, mutable Written start fields and Wine visual parity remain
-  open. See [scripted display scope](docs/ORIGINAL_WRITTEN_READER.md#direct-script-presentation-and-original-images).
+  open. See [scripted display scope](docs/re/ORIGINAL_WRITTEN_READER.md#direct-script-presentation-and-original-images).
 
 - Integrate owner-private Read for ordinary held book/note/telegram/plaque
   items, original Use hooks and transactional document preparation. Add a local
@@ -566,7 +566,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   World75/Native20/campaign2/item-birth3 remain. Wine visual parity, non-book world
   attachments and mutable text starts remain open. Direct script presentation
   is described in the subsequent increment above.
-  See [reading behavior and limits](docs/ORIGINAL_WRITTEN_READER.md).
+  See [reading behavior and limits](docs/re/ORIGINAL_WRITTEN_READER.md).
 
 ## 2026-11-13
 
@@ -578,7 +578,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   area44/quest1103-state2 effects, rollback and fresh-server save/load. Rules149
   reject preceding development saves; World75/Native20/protocol41/item-birth3
   remain. Public book Read and the bitmap client window remain open. See
-  [native item hooks and reader scope](docs/ORIGINAL_WRITTEN_READER.md).
+  [native item hooks and reader scope](docs/re/ORIGINAL_WRITTEN_READER.md).
 
 - Add the original written-document reader core: separate book/note/telegram/
   plaque selection, Windows1252 bitmap-font metrics, partial paragraph fitting,
@@ -587,7 +587,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   projection in both the new catalog and existing newspaper loader. Rules148
   reject preceding text interpretation; World75/Native20/protocol41 remain.
   Book item hooks, mutable start fields, private UI delivery and actual gameplay
-  integration remain open. See [behavior and scope](docs/ORIGINAL_WRITTEN_READER.md).
+  integration remain open. See [behavior and scope](docs/re/ORIGINAL_WRITTEN_READER.md).
 
 - Implement authoritative held-newspaper reading and editable SDK construction.
   Preserve per-instance article IDs, native-null Use slot proofs, original Use
@@ -598,7 +598,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   native Electron UI cases pass. World75/campaign2 remain; protocol41, item-birth3
   and rules147 reject earlier development saves. Native font metrics/clipping,
   other Written subtypes, sales and Wine parity remain open. See
-  [held-item behavior and limits](docs/ORIGINAL_NEWSPAPERS.md#held-newspaper-use-and-editable-creation).
+  [held-item behavior and limits](docs/re/ORIGINAL_NEWSPAPERS.md#held-newspaper-use-and-editable-creation).
 
 - Add source-backed read-only newspaper documents: original formatted headline
   and consecutive body rows, deterministic bounded filler, both mastheads and
@@ -607,7 +607,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   against the supplied executable; exercise content reads without changing any
   of51 Source checkpoint sections. Inventory Use and rendered reader UI remain
   pending. Save/protocol/rules versions are unchanged by this content API.
-  See [reader behavior and scope](docs/ORIGINAL_NEWSPAPERS.md#read-only-article-documents).
+  See [reader behavior and scope](docs/re/ORIGINAL_NEWSPAPERS.md#read-only-article-documents).
 
 - Add source-backed newspaper publication through saved global TimeEvent27.
   Derive generic editions from the actual patched MES and native headline parser;
@@ -618,7 +618,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   validate the singleton world event on finalization and restore. World75,
   campaign2 and protocol40 remain; rules146 reject preceding development saves.
   Reading/sales UI, headline speech and physical bridge traversal remain open.
-  See [publication behavior and scope](docs/ORIGINAL_NEWSPAPERS.md).
+  See [publication behavior and scope](docs/re/ORIGINAL_NEWSPAPERS.md).
 
 - Implement original SCR85 and named server `queueNewspaper` with executable-backed
   25-cell ordering, priority, capacity and unused-tail duplicate semantics. Persist
@@ -628,7 +628,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   walking, exact51-section fresh-server Load and idle continuation with no
   application diagnostics. World75/protocol40/rules145 reject old development
   saves. Physical bridge crossing, daily publication and newspaper UI remain open.
-  See [queue scope](docs/ORIGINAL_NEWSPAPERS.md).
+  See [queue scope](docs/re/ORIGINAL_NEWSPAPERS.md).
 
 - Verify the complete supported1330 heartbeat invitation →1329 original replies
   →1338 automatic departure on a fresh genuine walking history. Removal occurs
@@ -638,7 +638,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   regression and refresh the heartbeat test for World75. Engine, private scripts,
   protocol40 and rules144 are unchanged. Checkpoint boundaries remain explicit;
   broader campaign, desktop/Wine and performance acceptance are separate. See
-  [automatic departure](docs/ORIGINAL_ACTOR_SCRIPTING.md#automatic-agent-departure-after-original-dialogue-2026-11-13).
+  [automatic departure](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#automatic-agent-departure-after-original-dialogue-2026-11-13).
 
 - Add an independent Source NPC lifetime owner for SCR68/native43CCA0. Join
   logical Off, real forced-turn cleanup, physical Destroyed, Ground/References
@@ -648,7 +648,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   collision changes, repeated no-op and fresh-server idle continuation. Support
   the independent client lifetime marker. World75/protocol40/rules144; reject old
   saves. Full conversation-to-automatic-departure, broader cleanup and new
-  death/corpse-expiry runtime checks remain open. See [lifetime scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#direct-living-npc-destruction-2026-11-13).
+  death/corpse-expiry runtime checks remain open. See [lifetime scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#direct-living-npc-destruction-2026-11-13).
 
 - Implement enrolled Source Actor force-cancellation from native423FF0/44E160:
   ascending live slot scans, flags8002h, current-slot deferral and noncurrent
@@ -658,7 +658,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   applied undo and late-fault rollback, idle clock continuation and fresh active/
   cancelled-state restores with zero application diagnostics. This supplies the
   animation dependency for living NPC destruction; Script68, distant1338 removal
-  and1330 bridge cleanup remain open. See [forced cancellation](docs/ORIGINAL_ACTOR_SCRIPTING.md#forced-actor-animation-cancellation-for-live-destruction-2026-11-13).
+  and1330 bridge cleanup remain open. See [forced cancellation](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#forced-actor-animation-cancellation-for-live-destruction-2026-11-13).
 - Implement native SCR90 and `ctx.game.scrollDistance()` from fresh Ghidra and
   executable evidence: controlled-character effective Perception, signed division
   and native disabled/null branches. Add genuine Source PC Perception reads and
@@ -669,7 +669,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   server and resume the heartbeat with no application diagnostics. Preserve
   intermediate rules141 history and failed regression/harness attempts separately.
   Distant1338 removal, living NPC destruction and broad heartbeat enablement remain
-  pending. See [distance and departure scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#original1338-near-player-heartbeat-and-native-scroll-distance-2026-11-13).
+  pending. See [distance and departure scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#original1338-near-player-heartbeat-and-native-scroll-distance-2026-11-13).
 - Migrate private original1330 to readable named TypeScript handlers and returned
   loop flows, retaining all17 entry points and exact SCR row metadata. Decouple
   Source vicinity queries from optional actor metadata and support the genuine
@@ -681,7 +681,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Ten private module boundary cases also pass. Preserve two real-data failures
   that exposed the query wiring gaps. The private profile enables only1330;
   departure/bridge cleanup, broad heartbeat enablement and desktop/Wine parity
-  remain open. See [heartbeat scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#original1330-heartbeat-invitation-and-conversation-completion-2026-11-13).
+  remain open. See [heartbeat scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#original1330-heartbeat-invitation-and-conversation-completion-2026-11-13).
 - Connect normal native Talk to the supported opening lifecycle after its actual
   Dialog9 hook. Bind the requesting socket, preserve Talk range and return one
   private ACK page without an automatic duplicate. Keep hook/native/session
@@ -691,7 +691,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   node1, four production frames, stale reply rejection, fresh reply13 and close,
   private observer and zero application diagnostics. Original1330, wider refusal
   and audio paths, wall-clock performance and desktop/Wine acceptance remain open.
-  See [normal native Talk](docs/ORIGINAL_ACTOR_SCRIPTING.md#normal-native-talk-after-genuine-source-walking-2026-11-13).
+  See [normal native Talk](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#normal-native-talk-after-genuine-source-walking-2026-11-13).
 - Fix native source offers expiring on the next production frame. Revalidate
   current text and all offered responses inside a fresh reply transaction,
   reusing the original text-selection draws without entry effects or RNG work.
@@ -703,7 +703,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   owned idle timer invoking original1329, including four subsequent frames,
   stale-packet rejection, rollback and reconnect. Original1330, native Talk,
   wall-clock performance and desktop/Wine acceptance remain open. See
-  [frame lifetime](docs/ORIGINAL_ACTOR_SCRIPTING.md#source-dialogue-across-production-frames-2026-11-13).
+  [frame lifetime](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#source-dialogue-across-production-frames-2026-11-13).
 - Connect the supported native script-origin dialogue lifecycle to private
   conversation sessions in original admission/reaction/entry/actor/application/
   speech order. Retain speech IDs and use an explicit unvoiced owner-page policy;
@@ -715,21 +715,21 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   reply13, private observer separation, exact applied undo and expired-owner
   rollback, reconnect, close and a subsequent production frame. Continuous-clock
   dialogue, native Talk,1330 Heartbeat, Wine and desktop acceptance remain open.
-  See [session scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#native-scripted-dialogue-sessions-2026-11-13).
+  See [session scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#native-scripted-dialogue-sessions-2026-11-13).
 - Bind the native dialogue speaker-facing prelude to William's actual Source
   rotation owner. Preserve death/header8/interruption order and repeated-speech
   suppression; keep the original ignored return values. Verify exact undo,
   failure and pause, captured-dispatcher getter refusal, fresh active restore,
   clock-driven direction4-to7 completion and fresh completed restore. Full
   conversation/presentation integration remains unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-speaker-facing-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-speaker-facing-2026-11-13).
 
 - Reduce raw-planning lookup allocations using captured native WeakMap/WeakRef
   calls. Two repeated real-frame comparisons preserve all50 checkpoint sections
   and use2.7–3.2% less wall time and4.7–7.5% less CPU. Keep all ownership checks,
   memory caps and save identities. Real-time performance and full native
   conversation opening remain unfinished. See
-  [measurements](docs/ORIGINAL_ACTOR_SCRIPTING.md#source-frame-lookup-allocations-2026-11-13).
+  [measurements](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#source-frame-lookup-allocations-2026-11-13).
 
 - Implement native dialogue hostility reasons and WillKos22 dispatch through the
   current script transaction. Preserve reaction/alignment thresholds, signed
@@ -737,7 +737,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   ScriptEngine rollback tests plus an opt-in Source ownership/restore check.
   Preserve a genuine current-rules active attack approach; close-range dialogue
   and real-time performance remain unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-hostility-decision-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-hostility-decision-2026-11-13).
 
 - Implement native DLG Haggle conditions, optional private racial reaction
   content and current Aloof handling. Admit William's exact Gnome profile,
@@ -745,7 +745,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   a copied fixture. Verify actual reaction50 and exact50-section commit/undo/
   failure behavior. Rules136 identifies the change; full native opening and
   the agent Heartbeat remain unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#william-dialogue-content-and-reaction-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#william-dialogue-content-and-reaction-2026-11-13).
 
 - Join the native dialogue actor-preparation sequence through real Source owners:
   player interruption, queued facing and ordered concealment reads. Verify it
@@ -754,7 +754,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   method getters cannot replace its dispatcher. Nineteen focused cases and the
   full TS7 build pass. Reached concealment effects and the normal DLG/application
   opening handoff remain unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#joined-source-dialogue-actor-preparation-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#joined-source-dialogue-actor-preparation-2026-11-13).
 
 - Implement the recovered actor/follower concealment transition kernel, including
   interruption order, ART failure, flag updates and ordered follower cleanup.
@@ -763,14 +763,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   and use about5–6% less CPU in this replay. Verify66 focused cases, one original-data
   regression and the full TS7 production build. Real-time performance and full
   dialogue opening remain unaccepted. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#concealment-transitions-and-source-frame-cost-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#concealment-transitions-and-source-frame-cost-2026-11-13).
 
 - Bind dialogue combat-exit vicinity to server-controlled interest regions and
   real loaded NPCs. Preserve live focus, reaction, Social and Resource ownership;
   reject unscoped services and accessors before invoking getters. Verify actual
   allowed combat exit, atomic undo/failure and query cleanup. Add rules135 and
   preserve a fresh-restorable pending attack for the longer fighting-NPC witness.
-  See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#authoritative-dialogue-vicinity-2026-11-13).
+  See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#authoritative-dialogue-vicinity-2026-11-13).
 
 - Implement native dialogue combat-exit eligibility, preserving first-slot
   goal19 checks, follower targeting, fighting-mode precedence and query cleanup.
@@ -778,21 +778,21 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Recover the original window-dependent vicinity query; keep its unbound server
   branch explicit. Verify162 focused and three original-data cases; rules134
   identifies the change. Full automatic dialogue opening remains unfinished.
-  See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#dialogue-combat-exit-eligibility-2026-11-13).
+  See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#dialogue-combat-exit-eligibility-2026-11-13).
 
 - Implement queued player dialogue facing through native goal53, joining the
   canonical word, motion, scheduler and Reference owners. Verify first-octant
   undo, interruption cleanup, pause, production-clock completion and exact fresh
   active/completed save restoration. Add Native checkpoint20 and rules133;
   full conversation opening remains unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#queued-player-dialogue-facing-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#queued-player-dialogue-facing-2026-11-13).
 
 - Implement native player dialogue interruption `(3,0,1)` through actual idle
   and attack cleanup owners, preserving ordinary Cancel's separate arbitration.
   Verify real-data undo, late failure and fresh save/load. Recover seven native
   functions and establish that single-player uses the authoritative opening
   branch. Rules advance to v132; facing and the full opening remain unfinished.
-  See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#native-player-dialogue-interruption-2026-11-13).
+  See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#native-player-dialogue-interruption-2026-11-13).
 
 - Implement original NPC dialogue admission with native liveness, disposition,
   interlocutor and priority2 interruption rules. Bind the declared Native NPC
@@ -800,7 +800,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Verify turn cancellation, rollback, fresh checkpoint restore and owner-socket
   refusal without a page. Rules advance to v131; automatic opening and the
   agent heartbeat remain unfinished. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-admission-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-admission-2026-11-13).
 
 - Connect committed scripted-dialogue pages to an authenticated owner socket
   after its snapshot, with connection/epoch checks and renderer startup handling.
@@ -810,7 +810,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   layers; retain the genuine Native admission gate and exact50-section rollback.
   Recover six native functions with Ghidra, including follower combat-mode
   propagation. Full original dialogue/Heartbeat acceptance remains unfinished.
-  See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#private-scripted-dialogue-delivery-2026-11-13).
+  See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#private-scripted-dialogue-delivery-2026-11-13).
 
 - Add a transaction entry point for original script-initiated dialogue. Validate
   the actual action4 before resolving its private presentation owner, retain
@@ -818,7 +818,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   cases verify opening/reply, rollback, expired/absent owners and forged-request
   rejection. Automatic client delivery and native interruption/facing remain
   unfinished; the existing wire contract and Heartbeat permissions are unchanged.
-  See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#script-initiated-dialogue-foundation-2026-11-13).
+  See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#script-initiated-dialogue-foundation-2026-11-13).
 
 - Implement original condition26 and readable `game.isInDialogue`, preserving
   the separate NPC reaction-slot and selected-player application callbacks.
@@ -827,7 +827,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   closing, reopening, late-apply rollback, stale-owner rejection, real Source
   queries and exact save/load. Production build and66 focused checks pass.
   Agent automatic dialogue/Heartbeat integration remains open. See
-  [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13).
+  [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13).
 
 - Implement original SCR71 distance with a readable server API, native FIRST
   operand order, unsigned tile coordinates and signed DWORD results. Fresh
@@ -835,7 +835,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   dialogue callback. Real-data queries, both rollback paths, exact save/load,
   29 focused tests and the production build pass. This supplies an operation
   used by42 retail scripts; full agent Heartbeat/dialogue integration remains
-  unfinished. See [scope](docs/ORIGINAL_ACTOR_SCRIPTING.md#script-distance-2026-11-13).
+  unfinished. See [scope](docs/re/ORIGINAL_ACTOR_SCRIPTING.md#script-distance-2026-11-13).
 
 - Fix an original NPC counterattack failing when an independent damage
   animation is still active. Preserve that effect and its queued event while
@@ -843,7 +843,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   verifies damage/XP, both rollback paths, fresh save/load, pause/resume and
   normal attack/effect retirement. Production build and45 focused checks pass;
   recurring scripted AI and a live NPC knockdown witness remain open. See
-  [scope](docs/ORIGINAL_NPC_FIDGET.md#counterattack-with-an-independent-damage-effect-2026-11-13).
+  [scope](docs/re/ORIGINAL_NPC_FIDGET.md#counterattack-with-an-independent-damage-effect-2026-11-13).
 
 - Continue the original post-stun encounter through five critical hits, a
   natural NPC miss and a critical self-hit. Verify exact hit and self-hit
@@ -851,40 +851,40 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   Correct the documented actor identity to William Radcliffe using native
   fields and attachments. Fresh Ghidra exports confirm the Heartbeat gate;
   recurring AI and a live NPC knockdown witness remain unfinished. See
-  [evidence](docs/ORIGINAL_NPC_STUN.md#continuing-after-recovery).
+  [evidence](docs/re/ORIGINAL_NPC_STUN.md#continuing-after-recovery).
 
 - Execute original NPC critical stun through the authoritative scheduler, with
   separate request/word/flag ownership and actual NPC attack cleanup. Verify
   effect0x50 damage/XP, both rollback paths, all seven animation cycles, exact
   active save/load and pause/resume, and conscious Stand recovery. Production
   build and137 focused checks pass. Turn-based handling, broader combat AI and
-  live NPC knockdown recovery remain open. See [scope](docs/ORIGINAL_NPC_STUN.md).
+  live NPC knockdown recovery remain open. See [scope](docs/re/ORIGINAL_NPC_STUN.md).
 
 - Witness the full original distant Source approach, sector crossing and a
   Fate-backed6 HP critical/16 XP with exact undo and late-failure rollback.
   Capture original Stunned23 art and verify server/client admission while
   preserving the next critical encounter for the runtime increment above.
-  See [scope](docs/ORIGINAL_NPC_STUN.md).
+  See [scope](docs/re/ORIGINAL_NPC_STUN.md).
 
 - Implement an experimental original NPC critical-knockdown action with
   separate request/word owners, native62/63 scheduling and Native19/World74
   checkpoints. Preserve weapon bits while explicitly capturing Default
   FallDown/GetUp aliases. Production build, focused numeric/checkpoint/owner
   tests and client playback pass; a full real-data critical-hit/recovery
-  witness remains pending. See [current scope](docs/ORIGINAL_NPC_KNOCKDOWN_RUNTIME.md).
+  witness remains pending. See [current scope](docs/re/ORIGINAL_NPC_KNOCKDOWN_RUNTIME.md).
 
 - Add a native MOB/PRO-based NPC combat-art importer and admit original unarmed
   GetUp artwork on server and client. Capture William Radcliffe's recovery clip, verify
   all directions and frame data, preserve existing clips and edited imports,
   and verify new-content save/load in independent worlds. This supplies the
   missing recovery artwork; the NPC knockdown action remains unfinished. See
-  [recovery artwork](docs/ORIGINAL_NPC_COMBAT_ART.md#knockdown-and-recovery-artwork-2026-11-13).
+  [recovery artwork](docs/re/ORIGINAL_NPC_COMBAT_ART.md#knockdown-and-recovery-artwork-2026-11-13).
 - Connect outgoing player critical hits to the original critical-effect kernel
   and the actual NPC Constitution save. A Fate-backed unarmed hit now deals
   original multiplied damage, grants XP and consumes the reservation once.
   Verify applied undo, late-failure rollback and exact fresh-world save/load.
   NPC knockdown remains unsupported and rolls back its transaction. See
-  [critical-hit scope](docs/ORIGINAL_PLAYER_COMBAT.md#outgoing-player-critical-damage-2026-11-13).
+  [critical-hit scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#outgoing-player-critical-damage-2026-11-13).
 
 ## 2026-11-12
 
@@ -893,59 +893,59 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   sections exactly except `savedAt`; normal replay and an independent fresh
   restore/resume pass with clean teardown. This closes the allocation-undo
   acceptance gap on the retained engine. See
-  [damage-tail rollback](docs/ORIGINAL_PLAYER_COMBAT.md#damage-tail-idle-allocation-rollback-2026-11-12).
+  [damage-tail rollback](docs/re/ORIGINAL_PLAYER_COMBAT.md#damage-tail-idle-allocation-rollback-2026-11-12).
 - Test removing the immediate duplicate review before a PC attack's first
   planning observation. Reject the small overlapping wall-time difference
   with higher CPU use, and restore the engine source exactly. See
-  [first-observation measurements](docs/ORIGINAL_COMBAT_PERFORMANCE.md#first-observation-review-experiment-2026-11-12).
+  [first-observation measurements](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#first-observation-review-experiment-2026-11-12).
 - Verify an uninterrupted original-data encounter through the owner socket:
   approach, natural miss, second Attack, outgoing damage and XP, NPC return
   damage, Cancel and Save. A fresh process restores all50 gameplay sections
   exactly except `savedAt` and resumes without replaying the canceled attack.
   The two-tile witness closes the checkpoint-split acceptance gap; long routes
   and responsive combat remain unfinished. See
-  [encounter evidence](docs/ORIGINAL_PLAYER_COMBAT.md#uninterrupted-approach-to-hit-2026-11-12).
+  [encounter evidence](docs/re/ORIGINAL_PLAYER_COMBAT.md#uninterrupted-approach-to-hit-2026-11-12).
 - Test folding a duplicate complete review around PC movement geometry. Reject
   the candidate after overlapping repeat timings and14.1% higher average CPU;
   the middle-of-walk control is unchanged. Restore all engine/test source
   exactly. See
-  [geometry measurements](docs/ORIGINAL_COMBAT_PERFORMANCE.md#movement-geometry-review-experiment-2026-11-12).
+  [geometry measurements](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#movement-geometry-review-experiment-2026-11-12).
 - Profile current native approach-frame cost and test captured weak-operation
   dispatch without temporary argument arrays. Reject the candidate after
   repeated measurements: mean wall time is3.4% slower and CPU9.1% higher.
   Verify exact gameplay and frame traces across all five runs, and restore
   the engine source byte for byte. No speedup is promoted. See
-  [measurements](docs/ORIGINAL_COMBAT_PERFORMANCE.md#captured-weak-call-experiment-2026-11-12).
+  [measurements](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#captured-weak-call-experiment-2026-11-12).
 - Fix public attribute purchases being rejected by the Source movement profile
   while its character view advertises them. Verify normal Dexterity/Melee
   spending, original approach and strike animation, a natural outgoing hit
   (opponent HP55→53,4 XP), NPC return damage, Cancel and exact fresh-world
   restoration. The encounter continues through an actual checkpoint at the
   process budget boundary. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#character-advancement-and-a-natural-hit-after-approach-2026-11-12).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#character-advancement-and-a-natural-hit-after-approach-2026-11-12).
 - Allow a new public Attack while an independently owned player damage effect
   runs. Restore the original constructor's duplicate/blocker checks before
   priority arbitration; keep item use's separate forced constructor scan.
   Verify exact effect/event preservation, applied undo, late-failure rollback,
   strike animation, Cancel and fresh loads of both combined and completed
   states. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#new-attack-with-a-foreground-damage-effect-2026-11-12).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#new-attack-with-a-foreground-damage-effect-2026-11-12).
 - Allow public Cancel during an independently owned player damage effect.
   Use the original type-specific attack interruption and preserve the effect's
   state, foreground words and queued event. Verify applied undo, late-failure
   rollback, new idle construction after effect retirement, and fresh loads
   before and after cleanup. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#typed-cancel-with-a-foreground-damage-effect-2026-11-12).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#typed-cancel-with-a-foreground-damage-effect-2026-11-12).
 - Fix native combat stopping when a player's damage effect finishes during
   an ongoing strike. Run the original post-interrupt idle gates against actual
   PC goal payloads. Verify NPC return damage, public Cancel/Save, an idle-player
   case and exact fresh-world checkpoint restoration. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#player-damage-cleanup-during-a-strike-2026-11-12).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#player-damage-cleanup-during-a-strike-2026-11-12).
 - Complete the production build and repeat a bounded native-approach frame
   benchmark. Reject a wider synchronous identity-borrow scope: gameplay state
   matches, but the candidate has no repeatable speedup. Restore the exact
   engine and test sources from before the experiment. See
-  [measurements](docs/ORIGINAL_COMBAT_PERFORMANCE.md#complete-review-identity-experiment-2026-11-12).
+  [measurements](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#complete-review-identity-experiment-2026-11-12).
 - Queue public Source-native Attack through original range/approach handling
   instead of requiring strike range before creating the action. Verify owner
   socket approach-to-strike, mid-walk Cancel, active Save/Load and fresh-world
@@ -963,7 +963,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   and return to the parent walking path. Add native Window0/1 state, original
   script toggling and completed save/load support, with protocol37 and rules126.
   General NPC vaulting, full-route coverage and real-time performance remain
-  unfinished. See [scope](docs/ORIGINAL_VAULTING.md).
+  unfinished. See [scope](docs/re/ORIGINAL_VAULTING.md).
 
 ## 2026-11-10
 
@@ -972,14 +972,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   content declaration8 with original Vault frames, palettes and signed motion;
   verify168 focused cases and original-data content/save restoration. Live
   window movement and public distant Attack remain unfinished. See
-  [scope and original flow](docs/ORIGINAL_VAULTING.md).
+  [scope and original flow](docs/re/ORIGINAL_VAULTING.md).
 
 - Fix original player attack retirement when a locked route is rejected before
   approach. Verify unchanged health/position/doors, termination and slot-release
   rollback, and checkpoint restoration. A separate restored retry reaches Use,
   opening and automatic closing after unlocking; 82 focused cases pass.
   Public distant Attack and live-approach saves remain gated. See
-  [verification and scope](docs/ORIGINAL_PLAYER_COMBAT.md#locked-routes-before-approach).
+  [verification and scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#locked-routes-before-approach).
 
 - Consolidate paired original player planning facts and defer an unused fact
   projection while retaining artwork capture and complete fresh validation.
@@ -987,7 +987,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   identical recorded state. Verify staged-script Off rejection, undo, late
   failure, door/cancellation cleanup and checkpoint restoration. General
   real-time simulation remains unfinished. See
-  [measurements and scope](docs/ORIGINAL_COMBAT_PERFORMANCE.md#paired-player-planning-facts-2026-11-10).
+  [measurements and scope](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#paired-player-planning-facts-2026-11-10).
 
 - Reuse the native callback's synchronous raw identity scope for original
   player attacks, preserving fresh mutable-state checks and prompt release.
@@ -995,7 +995,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   with byte-identical recorded state. Verify uninterrupted jam/refusal/retry,
   opening/crossing, cancellation, animation retirement and checkpoint restore.
   General responsive simulation and public distant Attack remain unfinished.
-  See [measurements and reproduction](docs/ORIGINAL_COMBAT_PERFORMANCE.md#player-door-callback-identity-scope-2026-11-10).
+  See [measurements and reproduction](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#player-door-callback-identity-scope-2026-11-10).
 
 - Implement the original partial-step route probe using actual PC artwork,
   offsets, terrain and direct collision with a private adjacent search origin.
@@ -1004,14 +1004,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   jam, opening/crossing and independent animation retirement. Rules125; public
   distant Attack, moving attack admission and live-approach saves remain gated.
   Authority performance remains unfinished. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#partial-step-probes-and-jammed-door-restoration).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#partial-step-probes-and-jammed-door-restoration).
 
 - Connect original attack approach to supported door permission, Use and an
   independent opening animation. Reuse action-owned callbacks with item-use;
   fix same-tile collision terrain capture and retained door metadata on requeue.
   A real-data replay verifies opening, crossing, rollback and cancellation.
   Rules124; public distant Attack remains gated. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#doors-during-an-attack-approach).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#doors-during-an-attack-approach).
 
 - Connect original delayed planning failure6 to the live player attack runtime.
   Preserve its native delay, initialized LOCATION, path reset, parent cleanup
@@ -1020,14 +1020,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   the actor's original lease is renewed for a new registry; verify normal
   socket Cancel and production-frame failure retirement. Rules123; blocked
   terrain and distant public Attack remain unfinished. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#delayed-planning-failure).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#delayed-planning-failure).
 
 - Implement original player attack cancellation during approach, including
   movement-child and both parent cleanup callbacks in one transaction. A
   real-data replay verifies pending, offset and crossed-tile cancellation,
   applied undo, late-failure rollback and post-cancellation Save/Load. Rules122;
   public distant Attack and live-approach saves remain unfinished. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#cancelling-an-attack-approach).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#cancelling-an-attack-approach).
 
 - Connect original attack approach to the actual native player movement service.
   Verify first-tile crossing undo/retry and a complete unarmed approach, strike
@@ -1035,28 +1035,28 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   item-use movement. Fix restoration of authenticated Native PC positions that
   stop on intermediate SEC-masked cells; ordinary terrain checks remain strict.
   Rules121; public approach admission and mid-approach saves remain open. See
-  [scope](docs/ORIGINAL_PLAYER_COMBAT.md#original-approach-planning-and-movement).
+  [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#original-approach-planning-and-movement).
 
 - Connect original unarmed player attack approach planning to the actual
   Source/Ground/Editor services through goal18 →79 →61. An original-data replay
   verifies an eight-step partial path, applied undo/retry and unchanged state
   when the remaining moving-target callback refuses. Public attacks still
   require adjacency; physical approach and approach checkpoints remain open.
-  Checkpoint rules advance to120. See [scope](docs/ORIGINAL_PLAYER_COMBAT.md#original-approach-planning-and-movement).
+  Checkpoint rules advance to120. See [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md#original-approach-planning-and-movement).
 
 - Prepare the declared original player's Stand/Attack/AttackLow atlases before
   rendering starts, preventing attacks from advancing while their artwork is
   still loading. Reduce culling allocations while preserving both fresh
   eligibility checks and custom-callback fallbacks. Two native combat/Save/Load
   runs pass in 120–122s, versus the prior 149–157s baseline; broader combat
-  remains unfinished. See [verification](docs/ORIGINAL_COMBAT_PERFORMANCE.md#culling-allocation-and-player-artwork-readiness-2026-11-10).
+  remains unfinished. See [verification](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#culling-allocation-and-player-artwork-readiness-2026-11-10).
 
 - Reduce original-scene renderer stalls by resolving wall, roof and wading
   transforms only when their effect applies. Repeated native Attack/Cancel and
   Save/Load runs reduce average draw time from 255–258ms to 130–137ms, with
   unchanged original atlas pixels and passing effect/picking checks. Visibility
   traversal remains expensive; responsive combat is still unfinished. See
-  [measurements](docs/ORIGINAL_COMBAT_PERFORMANCE.md#renderer-callback-starvation-2026-11-10).
+  [measurements](docs/re/ORIGINAL_COMBAT_PERFORMANCE.md#renderer-callback-starvation-2026-11-10).
 
 - Verify the original player combat slice on the native Electron desktop:
   ready/lower fists, Attack/Cancel, actual original attack artwork, Save/Load
@@ -1065,14 +1065,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   animated cancellation replies without reading an unapplied pose. Protocol36
   scopes Source combat intentions to the current world lifetime while checking
   live preconditions after a complete frame. First-load atlas latency and broader
-  combat remain in progress. See [original player combat](docs/ORIGINAL_PLAYER_COMBAT.md).
+  combat remain in progress. See [original player combat](docs/re/ORIGINAL_PLAYER_COMBAT.md).
 
 - Connect normal Attack/Cancel intentions to the declared original player
   scheduler. Add authenticated current-target/range/ray checks, private native
   vitals/phases, client refresh and rendered controls without invented timed
   actions. Verify a real socket hit, damage XP, Save/Load and interruption of an
   already animated strike. Protocol35 carries the view; broader combat remains
-  in development. See [scope](docs/ORIGINAL_PLAYER_COMBAT.md).
+  in development. See [scope](docs/re/ORIGINAL_PLAYER_COMBAT.md).
 
 - Add bounded original player knockdown/recovery to the Source Native backend.
   Resolve secondary NPC critical effects against the actual PC, interrupt its
@@ -1081,7 +1081,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   path. Original-data checks cover damage, rollback, recovery and checkpoint
   replay; broader combat and desktop visual acceptance remain open. Use
   checkpoint rules119 with world73 / Native17 / protocol34. See
-  [scope and remaining work](docs/ORIGINAL_PC_KNOCKDOWN.md).
+  [scope and remaining work](docs/re/ORIGINAL_PC_KNOCKDOWN.md).
 
 ## 2026-11-04
 
@@ -1155,14 +1155,14 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 - Connect native attack continuation, posture and range callbacks to actual Source NPC/player inputs and ordered world ray traversal. Verify twelve individually committed scheduler primitives in the 3,420-entity scene: distance 60 exceeds the worn bow's range 10 and selects the native approach branch. Preserve complete state and RNG rollback at its first unsupported path operation. Add current target/motion and ray/visibility regressions, fix a startup import cycle, and append 68 original Default Stand asset files without changing existing data. Native approach movement, combat activation and playable ranged combat remain in development.
 
-- Connect the first genuine Source archer to the original Attack18 request and the existing 216-cell animation scheduler. Read the actual worn bow, native training/speed, ordered stat effects and current carrying weight; verify request allocation and its running flag in the 3,420-entity server. Verify preparation discard, committed undo, explicit refusal of active attack saves and clean teardown. Add a dedicated factory binding and preserve normalized canonical PRO lineage without inventing loader records. Broader combat callbacks and saved attack/projectile state remain in development; see [original ranged combat](docs/ORIGINAL_RANGED_COMBAT.md).
+- Connect the first genuine Source archer to the original Attack18 request and the existing 216-cell animation scheduler. Read the actual worn bow, native training/speed, ordered stat effects and current carrying weight; verify request allocation and its running flag in the 3,420-entity server. Verify preparation discard, committed undo, explicit refusal of active attack saves and clean teardown. Add a dedicated factory binding and preserve normalized canonical PRO lineage without inventing loader records. Broader combat callbacks and saved attack/projectile state remain in development; see [original ranged combat](docs/re/ORIGINAL_RANGED_COMBAT.md).
 - Add the visible archer and Gaylin's original resource-effect profiles, with protocol 23 client parsing. Keep the hidden Gaylin generator Off and exclude its known unlisted inventory item from the first attack profile. Convert and append 134 original Gnome bow asset files without replacing earlier data or shadowing archive entries; verify original palettes, pixels, frame metadata and two sampled atlases. This is asset preparation, with live animation and projectile rendering still pending.
 
 ## 2026-10-27
 
-- Port the original attack request, artwork selection, release wrapper and exact Attack18/AttemptAttack19 state tables. Add a numeric attack lane in the shared animation scheduler, with transaction, cleanup, cancellation and callback-scoped speed-flag checks. Preserve projectile originating-object references through conversion, including non-Weapon parents. Convert the original projectile5048, arrow flight and HMF bow clips into a separate ignored dataset while preserving the existing scene. These are integration foundations; live Source attack/projectile/damage owners and saved attack state remain pending. See [original ranged combat](docs/ORIGINAL_RANGED_COMBAT.md).
+- Port the original attack request, artwork selection, release wrapper and exact Attack18/AttemptAttack19 state tables. Add a numeric attack lane in the shared animation scheduler, with transaction, cleanup, cancellation and callback-scoped speed-flag checks. Preserve projectile originating-object references through conversion, including non-Weapon parents. Convert the original projectile5048, arrow flight and HMF bow clips into a separate ignored dataset while preserving the existing scene. These are integration foundations; live Source attack/projectile/damage owners and saved attack state remain pending. See [original ranged combat](docs/re/ORIGINAL_RANGED_COMBAT.md).
 
-- Add the original ranged-combat core: attack admission/animation/repeats, context initialization, hit-location and ammunition ordering, hit/Dodge/Fate dispatch, projectile creation/collision and impact hooks/damage calculations. Verify 41 isolated kernel cases and six Source-field controls, including native false retaining pre-debit RNG and caught faults rolling back the real ScriptDraft. Read all original6117 bow inputs in the actual 3,420-entity server without changing inventory, RNG, allocations or pools. Correct physical-component admission to use existing authenticated loader-proxy readers. Live attack-slot, wield/projectile/damage owners and active-state persistence are subsequent integration work; playable ranged combat remains disabled. See [original ranged combat](docs/ORIGINAL_RANGED_COMBAT.md).
+- Add the original ranged-combat core: attack admission/animation/repeats, context initialization, hit-location and ammunition ordering, hit/Dodge/Fate dispatch, projectile creation/collision and impact hooks/damage calculations. Verify 41 isolated kernel cases and six Source-field controls, including native false retaining pre-debit RNG and caught faults rolling back the real ScriptDraft. Read all original6117 bow inputs in the actual 3,420-entity server without changing inventory, RNG, allocations or pools. Correct physical-component admission to use existing authenticated loader-proxy readers. Live attack-slot, wield/projectile/damage owners and active-state persistence are subsequent integration work; playable ranged combat remains disabled. See [original ranged combat](docs/re/ORIGINAL_RANGED_COMBAT.md).
 
 - Join inventory notifications to the supported generic NPC Run: set the original speed-refresh flag without rescheduling the current step, retain the real operation owner through transaction cleanup, and preserve atomic undo after a late fault. Verify the genuine movement callback through its exact live frame/offset, unchanged paused deadline and next-step scheduling, including complete fault undo and retry with known Source inputs. Fix shutdown of prepared but unused script actions while Source resources are still alive; reject their later commit attempts. Recheck native consumption and same/fresh-server public Save/Load with the new content identity. Pass the production TS7 build and verify all 2,399 retail plus 12 owned script outputs. Independent motion profiles, broader speed modifiers and ranged combat remain unfinished. See [ammunition](docs/AMMUNITION.md).
 
@@ -1217,17 +1217,17 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
 - Add a complete declared Source NPC movement factory with genuine per-actor Motion/Planner/Route/Queue/Pump owners, checked Human/Half-Ogre artwork, one common 216-cell scheduler and one shared planning budget. Aggregate touched rows through one physical Ground/Light/Pool frame and preserve held Source publication/rewind tails. Schema 58 / rules v80 stores the complete roster, one budget image and actual external interrupt order in `originalNpcMovement`; protocol 19 is unchanged. Keep legacy singular APIs sole-owner, default/clock-only Script hosts absent, and one movement payload per actor. Automatic event 10/Heartbeat 19 agenda production and shared same-actor Motion/turn arbitration remain unfinished.
 - Connect native goal 7 to the selected Source actor's actual World/Queue, shared allocator, planning budget and checkpoint owners. Preserve non-running fresh requests and native retarget history; reject out-of-table saved state 7. Pass original-map walking, active/completed save/load on retained and fresh servers, tampered-image refusal and late restore failure/retry. Adopt native physical-slot eligibility and priority interruption in the real turn adapter, with a genuine executing-cell/new-allocation/cleanup/rollback witness and existing speech save/load checks. Generic agenda timers, the full Source roster and same-actor Motion/turn arbitration remain unfinished.
-- Preserve each admitted NPC's Human or Half-Ogre body, equipment and palette identity through Walk/Run words, rotation and motion restore validation. Dispatch current-AID and Editor reads by actual actor allocation, invalidate stale planning captures on enrollment and refuse competing word providers. Verify independent two-actor gait commits and late common-finalizer rollback, plus the existing motion/input/Editor/planning regressions. Materialize the original Half-Ogre motion artwork into a guarded private overlay. The broader Source roster and automatic recurring NPC agenda remain in progress; see [NPC movement](docs/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
+- Preserve each admitted NPC's Human or Half-Ogre body, equipment and palette identity through Walk/Run words, rotation and motion restore validation. Dispatch current-AID and Editor reads by actual actor allocation, invalidate stale planning captures on enrollment and refuse competing word providers. Verify independent two-actor gait commits and late common-finalizer rollback, plus the existing motion/input/Editor/planning regressions. Materialize the original Half-Ogre motion artwork into a guarded private overlay. The broader Source roster and automatic recurring NPC agenda remain in progress; see [NPC movement](docs/re/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
 
 ## 2026-10-20
 
 - Reuse immutable Reference rows and Ground facts/order strings after every existing fresh validation and callback; retain exact current-ID, offset, ordering and allocation-lifetime checks. Pass 164 focused cases, including six new regressions and explicit-GC lifetime checks, and the full TS7 production build for 1,456 authored files / 2,411 script modules. The original-data twelve-draft diagnostic passes; its adjacent-coordinate Route median changes from 99.23 to 93.28 ms before the Ground change. The unchanged live scheduler still fails: the first movement tick improves from 110.04 to 93.31 seconds but both clients time out. Keep default scheduling and Source SCR RunTo disabled; the next substantial reduction requires an atomic callback-free planning image, with current flags, artwork, life and Portal permissions supplied by their genuine owners.
 - Profile the unchanged failing scheduler: its first movement dispatch takes 111.71 seconds; sampled inclusive time under native route planning is 84.22 seconds. Preserve the raw profile and reconstructed source mapping, with weighted-parser verification. Remove Route's discarded extra Input snapshot while retaining Planner's full before/after reads and all source/pose/bucket guards; capture the original Engine so temporary service substitution still poisons its genuine draft. Pass 56 focused cases, the unchanged original-data 12-draft diagnostic and the full TS7 build for 1,456 authored files / 2,411 script modules. Route read median falls from 122.04 to 99.23 ms (18.7%); no faster complete route or live scheduler acceptance is claimed.
-- Preserve queued NPC state through genuine same-epoch registry changes, including pending events, animation clock/frame and full outer rollback quarantine. Fix `AuthorityScripts.load` dropping an explicitly supplied queued-movement host. Pass 77 focused cases (one additional GC-only case skipped) and the final full TS7 build for 1,456 authored files / 2,411 script modules. Add an explicit experimental Server scheduler; keep default and Source SCR activation disabled. Its fresh original-data check currently fails: after scouting was made cooperative, the first movement tick blocks for 110.04 seconds and both sockets report ping timeout. Preserve both failed runs and investigate repeated cumulative pathfinding validation before claiming live route completion; see [queued movement](docs/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
+- Preserve queued NPC state through genuine same-epoch registry changes, including pending events, animation clock/frame and full outer rollback quarantine. Fix `AuthorityScripts.load` dropping an explicitly supplied queued-movement host. Pass 77 focused cases (one additional GC-only case skipped) and the final full TS7 build for 1,456 authored files / 2,411 script modules. Add an explicit experimental Server scheduler; keep default and Source SCR activation disabled. Its fresh original-data check currently fails: after scouting was made cooperative, the first movement tick blocks for 110.04 seconds and both sockets report ping timeout. Preserve both failed runs and investigate repeated cumulative pathfinding validation before claiming live route completion; see [queued movement](docs/re/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
 - Replace Planner's discarded third Input snapshot with the same captured Engine draft-ownership check, retaining complete before/after source and Ownership validation. Pass 46 focused cases across four files, including two new authentication/fault-poisoning regressions, and the full TS7 build for 1,453 authored files / 2,411 script modules. The unchanged original-data 12-draft diagnostic passes again: three-sample Planner facade median falls from 127.91 to 90.89 ms (about 29%); Route adjacent-coordinate median falls from 153.95 to 122.04 ms (about 21%). Input timing remains similar. No new end-to-end route timing or default Server activation follows from this scoped improvement.
 - Measure selected Source movement read costs with one fresh host and twelve discarded drafts, preserving the full 27,280-file / eight-save census, clocks, RNG, references and poses. Three-sample median facade times are 31.59 ms for Inputs, 127.91 ms for Planner and 153.95 ms for a simple Route adjacent-coordinate calculation. The 29.23-second diagnostic and its strict typecheck pass. These measurements guide subsequent scoped validation work; no performance improvement or normal Server scheduler acceptance is implied.
 - Compose the selected Source NPC's queued movement with genuine spell/effect writer exclusion, independent inactive action accounting, saved-RNG footsteps, source-absent Trap hooks and one accepted animation clock. Commit Queue/Route/Motion together and rewind event, slot-generation and cancellation state after faults. Add transactional readable `game.runTo` / SCR74 delegation; its Source host and default automatic scheduling remain unbound. Keep all critter pose/Off/travel checks while charging their trusted batch once within the unchanged script limit. Pass 101 focused cases across seven files and the full TS7 build for 1,452 authored files / 2,399 retail and 12 owned modules. Pass the original-data Gold/rotation/same-and-fresh Save/Load baseline followed by a genuine six-tile queued route: 317 transactional operations, 36 events, checked Run/Standing/public poses, saved RNG, protected bytes and clean teardown. The complete case takes 447.09 seconds; responsiveness remains unfinished. Queue checkpoints, registry rebasing and mixed Casting events remain separate work.
-- Add the selected Source NPC's per-world Queue ownership and Queue/Route/Motion finalizer, with explicit checkpoint restrictions and reversible outer rollback. Recover native slot400 terrain/collision behavior and armor/terrain footstep selection with saved RNG. Verify 109 focused passes with three existing GC-only skips, the original-data movement/rotation/Gold/same-and-fresh-server Save/Load regression, and the full TS7 build (1,446 authored files; 2,399 retail and 12 owned scripts). Script-driven queued RunTo remains work in progress; see [queued movement](docs/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
+- Add the selected Source NPC's per-world Queue ownership and Queue/Route/Motion finalizer, with explicit checkpoint restrictions and reversible outer rollback. Recover native slot400 terrain/collision behavior and armor/terrain footstep selection with saved RNG. Verify 109 focused passes with three existing GC-only skips, the original-data movement/rotation/Gold/same-and-fresh-server Save/Load regression, and the full TS7 build (1,446 authored files; 2,399 retail and 12 owned scripts). Script-driven queued RunTo remains work in progress; see [queued movement](docs/re/ORIGINAL_NPC_QUEUED_MOVEMENT.md).
 - Add paused, centered-idle checkpoints to selected Source PC movement v7, using modern schema 51 / rules v70 and unchanged protocol 17. Persist strict Motion identity/location/revision with the genuine standing AID image; rebind the same owners through a NEW Resource generation before derived Light in the existing reversible coordinator. Refuse active routes, pending work and retained offsets. Pass the focused SourceWorld (34), Inputs (16 plus one GC skip), default SourceWorld (17 plus one skip), Walk (14 plus one skip), Run (7) and direct Motion (4) invocations; the two composed restore cases also pass separately without being added again. Pass full TS7 build63 in 64.69 seconds and focused test typechecking. Pass one actual Source same/fresh-host public Save/Load case in 131.14 seconds: Run/Door progress and two private inventory rows restore, the new generation accepts a subsequent Run, and saved/source bytes and clean teardown remain verified. This is inventory persistence without an ownership mutation. Pass all 28 native gates in 131.435 seconds using 18 real inputs at default 1280×900: paused centered Save, Door mutation, Load/new Script epoch/restored pose, and a fresh native Door Use. The viewed PNG is the pre-Save paused Walk. Keep 5,742 runtime inputs, the complete Source/script suppliers and eight protected checkpoint/receipt files unchanged, with measured main/renderer limits, explicit server heap/OS evidence, empty fault lists and clean group shutdown. Preserve the first Save-then-unsupported-Gold-drop diagnostic without a Load or ownership-mutation claim. Earlier v6 frame timings remain historical; moving checkpoints, original save compatibility, Source travel and broad gameplay are not added.
 - Repair the checkpoint-party test facade's missing mandatory Resource phases and combat rollback preflight; preserve all four single-map/world-map placement and late-fault scenarios. All four cases and the focused TS7 check pass. The original stale-fixture failure remains recorded; production checkpoint code is unchanged and Source-motion Save/Load is still unavailable.
 - Protect initial Source Entity/Prototype identity structure while retaining mutable gameplay state, private terminal allocation lifetimes and explicit full-validation exclusions for foreign birth templates. Preserve writable own-data descriptor flags in inventory/party transactions and recapture Door receipts after protection. Use fresh complete population reviews for ordinary Source Light reads; no approval cache is added. Pass focused lifecycle/guard/ownership/Light regressions, including 22 current Light-population cases and 73 guard/context passes with one existing explicit-GC skip; overlapping invocations are not summed. Pass TS7 production build62 for 1,362 authored files / 2,399 retail and 12 owned scripts. The equivalent current two-frame diagnostic improves v5's 926 / 912 ms to 861 / 831 ms (about 7% / 9%) with identical poses/route and clean logs. Preserve the rejected first 1,551 / 1,571 ms trial. Pass all 23 current native7 Door/Hide/Show gates in 115.618 seconds at default 1280×900, with a viewed original PNG, unchanged inputs and clean shutdown. Responsive cadence, Source Save/Load, travel and broad gameplay remain unfinished; protocol17 is unchanged.
@@ -1286,18 +1286,18 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 - Keep Gold ownership contexts separate from NPC/item contexts during runtime reference restoration. Permit read-only spell-run queries during script finalization while retaining transaction checks on mutations. Block script-running object Examine during pending casts; retain null-target pane clearing.
 - Verify197 selected cases (188 isolated component/composition cases plus9 actual server checkpoint cases), the complete TS7 build for1,274 authored files /2,411 scripts, and native potion/storage regression19 in23.725 seconds with clean logs, teardown and all1,459 suppliers unchanged. Close two cleanup bodies/448 bytes in a fresh sealed Ghidra copy; default Salve enablement and its native UI witness remain unfinished.
 - Compose the owned real-time Salve backend with genuine actor/resource/skill and unarmed inventory contexts, default Food consumption, the idle script-clock transaction and schema48 pending-run/goal restoration. Limit the first private target capability to the wounded controlled actor; retain explicit unsupported cancellation, weapon and broader retail context branches. The default data is unchanged; a native Salve UI witness remains outstanding.
-- Share one authoritative EyeCandy pool with seven slots per actor across script and spell catalogs, including actor incarnations, clock, slot assignments and ordered publication. Merge both client event lanes and reject global sequence reuse, mismatched shared state and stale resource completions. Preserve single-catalog playback. See [current item-spell verification](docs/ORIGINAL_ITEM_SPELLS.md#current-verification).
+- Share one authoritative EyeCandy pool with seven slots per actor across script and spell catalogs, including actor incarnations, clock, slot assignments and ordered publication. Merge both client event lanes and reject global sequence reuse, mismatched shared state and stale resource completions. Preserve single-catalog playback. See [current item-spell verification](docs/re/ORIGINAL_ITEM_SPELLS.md#current-verification).
 - Add selected spell150 admission/Begin processing, native range and projectile traversal, and reconstructed line/projection geometry. Correct retained-target LOCATION retries, consumed-source checks, parent-owned Heal context and ordered Begin/End writes using bounded executable evidence. Preserve explicit unsupported host branches.
 - Add modern pending-run snapshots with historical consumed-item provenance, fresh restore generations and authenticated world/reference/resource joins. Capture five queued-goal references in the same transaction prefix. Outer pending-cast checkpoint and live Salve Use integration remain in progress.
-- Add a separate spell902 transport/catalog/playback lane over the existing transactional effect renderer. Publish selected resource-only retail NPC poses and resolve basename-indexed client allocations by unique source path. Retain folded source SPELL_FLAGS for exact spell obstacle queries; resource facts see staged HP damage and Off changes. See [item spells](docs/ORIGINAL_ITEM_SPELLS.md).
+- Add a separate spell902 transport/catalog/playback lane over the existing transactional effect renderer. Publish selected resource-only retail NPC poses and resolve basename-indexed client allocations by unique source path. Retain folded source SPELL_FLAGS for exact spell obstacle queries; resource facts see staged HP damage and Off changes. See [item spells](docs/re/ORIGINAL_ITEM_SPELLS.md).
 - Pass380 selected cases across29 fresh processes, the full TS7 production build for1,261 authored files /2,411 compiled scripts, and the native potion/storage/effects/save-load regression in23.766 seconds with clean logs, unchanged staged suppliers and server teardown. Recheck14,464 evidence/input pins. Preserve failed fixtures and sandbox-blocked attempts without raising memory limits; live Salve Use and outer pending-cast save integration remain subsequent work.
 
 ## 2026-10-18
 
-- Separate canonical world resources from combat actions and add selected source-backed PC/NPC profiles, transaction-safe vitals publication, client resource display and schema47/protocol14 checkpoints. Add reversible item-spell reference capture and the selected49→1B goal scheduler with mandatory world host operations. Fix initial client resource validation before the player exists. Pass 215 focused cases across 15 files, 154 UI cases / 1,331 assertions across four fresh processes, the TS7 production build for 1,241 authored files / 2,411 script modules and the native potion/storage save/load check with clean logs and teardown. Live Salve admission, component effects and pending-run saves remain unfinished. See [current verification](docs/ORIGINAL_ITEM_SPELLS.md#current-verification).
-- Implement original critter resource/effect arithmetic and explicit HP-healing plans, including signed32 overflow, native effect aggregation order and mandatory health notification. Add a separate SpellEyeCandy index/importer with correct runtime902 → MES1502 mapping, original loading stops, verified foreground/background ART resources and no-op/candidate imports. Preserve spell/script content namespaces. Add the typed source150 definition and detached512-slot run model with partial recovery, consumption detachment, retirement and modern stale-key guards. Verify151 distinct focused cases, the full TS7 build and the native potion/storage regression with clean logs and teardown. Continue target-list and write-path reconstruction in sealed Ghidra copies; live Healing Salve casting remains unfinished. See [original item spells](docs/ORIGINAL_ITEM_SPELLS.md).
+- Separate canonical world resources from combat actions and add selected source-backed PC/NPC profiles, transaction-safe vitals publication, client resource display and schema47/protocol14 checkpoints. Add reversible item-spell reference capture and the selected49→1B goal scheduler with mandatory world host operations. Fix initial client resource validation before the player exists. Pass 215 focused cases across 15 files, 154 UI cases / 1,331 assertions across four fresh processes, the TS7 production build for 1,241 authored files / 2,411 script modules and the native potion/storage save/load check with clean logs and teardown. Live Salve admission, component effects and pending-run saves remain unfinished. See [current verification](docs/re/ORIGINAL_ITEM_SPELLS.md#current-verification).
+- Implement original critter resource/effect arithmetic and explicit HP-healing plans, including signed32 overflow, native effect aggregation order and mandatory health notification. Add a separate SpellEyeCandy index/importer with correct runtime902 → MES1502 mapping, original loading stops, verified foreground/background ART resources and no-op/candidate imports. Preserve spell/script content namespaces. Add the typed source150 definition and detached512-slot run model with partial recovery, consumption detachment, retirement and modern stale-key guards. Verify151 distinct focused cases, the full TS7 build and the native potion/storage regression with clean logs and teardown. Continue target-list and write-path reconstruction in sealed Ghidra copies; live Healing Salve casting remains unfinished. See [original item spells](docs/re/ORIGINAL_ITEM_SPELLS.md).
 - Finalize native birth prototypes before map instances and source-reference capture. Fix real merchant-world startup when native-null fields require normalization, while retaining canonical identity checks and pre-startup source history.
-- Add the full 223-slot original SpellList index and converter output, with the technology offset, five headers, 44 contiguous component slots, preserved after-gap records and reserved row 49 separation. Capture whole byte identity and bound file intake before allocation. Add revocable source-item spell metadata and private per-item target subsets with RunDefault acknowledgement checks; keep generic live item-spell execution disabled. Recover nineteen item-use/loading and twenty-eight parser/target/effect bodies in sealed Ghidra copies. See [original item spells](docs/ORIGINAL_ITEM_SPELLS.md).
+- Add the full 223-slot original SpellList index and converter output, with the technology offset, five headers, 44 contiguous component slots, preserved after-gap records and reserved row 49 separation. Capture whole byte identity and bound file intake before allocation. Add revocable source-item spell metadata and private per-item target subsets with RunDefault acknowledgement checks; keep generic live item-spell execution disabled. Recover nineteen item-use/loading and twenty-eight parser/target/effect bodies in sealed Ghidra copies. See [original item spells](docs/re/ORIGINAL_ITEM_SPELLS.md).
 - Connect the creation expedition to zero-baseline purchased skills, the shared five-CP budget and actual melee/Dodge combat. Add a reusable local potion-expedition staging tool and launcher, preserving original suppliers and combining two-map aptitude, inventory geometry, source scripts and saved decay with the accepted build. Keep the authored 100+200 XP rewards and original merchant boundaries unchanged. See [created expedition](docs/CREATED_EXPEDITION.md).
 - Fix mixed native Food/owned gear slot reachability and atomic list compaction during pickup, container transfers and ground actions, preserving independent inventory grid cells. Recognize the locally staged expedition in desktop readiness and pass its actual module identity to the client; identify imported supplies explicitly in startup copy.
 - Verify 323 focused cases across 20 files and the complete TS7 production build for 1,201 authored files / 2,411 script modules. Pass the actual-source created-Elf server witness, visible creation/expedition with 73 confirmed trusted button clicks and four saved decay timers, and the 37-intention source-potion/storage UI regression. Both native runs report zero application errors or failed requests and clean server teardown. Preserve the Chromium latency diagnostic, required host scheduling switches and failed harness/timing variants. Recheck both complete staged trees and 1,476 producer input byte hashes. Receipt: `local-data/test-results/2026-10-18-created-expedition/verification-attempt1.json`, SHA256 `31872253d72fc97285126dbcc1b7eb64cb25b7688a48ee05a22ae4ec79b6ae03`. See [verification scope](docs/CREATED_EXPEDITION.md#verification).
@@ -1307,78 +1307,78 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 - Fix native Food transfer acknowledgements and reconcile exact owner-list compaction separately from inventory grid coordinates. Correlate inventory invalidation with the active command's exact committed revision so pickup completes cleanly; later mutations and superseded requests still refresh or reject. Keep Food batch transfers unavailable.
 - Pass 428 focused tests across 32 files and the complete TS7 production build for 1,196 authored files / 2,411 compiled scripts. Witness all four potions through the real server, two through native Electron controls after ordinary combat wounds, default-driver effect pixels, pause/expiry and checkpoint restore. Full campaign acquisition, poison, salves, native junk-pile dropping and original-game raster parity remain unfinished; see [verification scope](docs/POTIONS.md#evidence-and-current-verification).
 - Complete the final 37-intention native potion/storage scenario in 23.967 seconds and the Bates gameplay/checkpoint regression in 91.546 seconds, both with no application errors or failed requests and clean server teardown. Independently verify all effect PNG pixels and 24 point pairs; recheck 8,046 inputs, including the original executable and nine Ghidra project files. Receipt: `local-data/test-results/2026-10-18-healing-potions/verification-attempt1.json`, SHA256 `bccf651895291e973334d00ee392c42b84e409b9f9a931496fb1f4bc49b5cb86`. Preserve failed diagnostics and unchanged memory limits.
-- Bind saved notification-reference recovery to genuine maintained loaded queries: preserve global cache-hit order, signed TEMP_ID matching, warmup and positional query cleanup, source-only execution boundaries and raw positional aliases through checkpoints. Reject fabricated query owners and disposed early validation; keep missing sector acquisition explicit. See [live reference recovery](docs/ORIGINAL_RUNTIME_REFERENCES.md).
+- Bind saved notification-reference recovery to genuine maintained loaded queries: preserve global cache-hit order, signed TEMP_ID matching, warmup and positional query cleanup, source-only execution boundaries and raw positional aliases through checkpoints. Reject fabricated query owners and disposed early validation; keep missing sector acquisition explicit. See [live reference recovery](docs/re/ORIGINAL_RUNTIME_REFERENCES.md).
 - Separate the optional ordered position journal's lifetime from script epochs, preserving intermediate asynchronous map contexts across travel while expiring checkpoint-era work and ACKs. Correct selected-object APIs to action-point requirement previews using nine additional exact executable bodies, including the common backward-branch override and ignored Boolean result. Full live queued refresh remains unfinished.
-- Verify 568 selected tests across 24 fresh processes, the complete TS7 build for 1,099 authored files / 2,410 scripts, and the built Bates gameplay/checkpoint check with zero application errors or failed requests and clean teardown. Recheck 7,825 source/data pins and all script suppliers under the established limits. Preserve the partial Ghidra export and corrected fixture attempt; receipt `local-data/test-results/2026-10-18-reference-recovery/verification-attempt1.json`, SHA256 `0382382654b7d68872799191ea361274b2ca973ec69d2fa094948222082a0cb5`. See [recovery verification](docs/ORIGINAL_RUNTIME_REFERENCES.md#verification).
+- Verify 568 selected tests across 24 fresh processes, the complete TS7 build for 1,099 authored files / 2,410 scripts, and the built Bates gameplay/checkpoint check with zero application errors or failed requests and clean teardown. Recheck 7,825 source/data pins and all script suppliers under the established limits. Preserve the partial Ghidra export and corrected fixture attempt; receipt `local-data/test-results/2026-10-18-reference-recovery/verification-attempt1.json`, SHA256 `0382382654b7d68872799191ea361274b2ca973ec69d2fa094948222082a0cb5`. See [recovery verification](docs/re/ORIGINAL_RUNTIME_REFERENCES.md#verification).
 - Activate maintained source loaded/Find ordering in the authoritative server for admitted PC/AI movement, direct and scripted item transfers, NPC generation, party placement and checkpoint restore. Preserve held-item map/LOCATION/offsets, separate allocation/Find/world-entry phases, and bind NPC copy chronology to genuine final allocations. Use schema42/rules-v59 with private source-order state; protocol13 remains unchanged.
 - Add final reference/link undo barriers and stop simulation after a fatal rollback without rewinding earlier physical state. Keep failed NPC cleanup sticky, release completed host callbacks, and serve original follower Near from complete maintained buckets. Native queued refresh, sector acquisition, explicit retirement and changed retained-graph recreation remain separate work.
-- Verify 839 selected cases across 53 files, the complete TS7 build for 1,094 authored files / 2,410 script modules, and the real Bates gameplay/checkpoint check with zero application errors or failed requests and clean teardown. Recheck 7,820 source/data pins and all script suppliers under the established limits; retain failed attempts and exact fixture-impact proofs. Receipt: `local-data/test-results/2026-10-18-live-spatial/verification-attempt1.json`, SHA256 `a956219cc7c89c1c704a36f9c474cd5bc8f7abe8d2968b5184f45756986edc72`. See [live source-order verification](docs/ORIGINAL_SOURCE_GROUND_ORDER.md#verification).
+- Verify 839 selected cases across 53 files, the complete TS7 build for 1,094 authored files / 2,410 script modules, and the real Bates gameplay/checkpoint check with zero application errors or failed requests and clean teardown. Recheck 7,820 source/data pins and all script suppliers under the established limits; retain failed attempts and exact fixture-impact proofs. Receipt: `local-data/test-results/2026-10-18-live-spatial/verification-attempt1.json`, SHA256 `a956219cc7c89c1c704a36f9c474cd5bc8f7abe8d2968b5184f45756986edc72`. See [live source-order verification](docs/re/ORIGINAL_SOURCE_GROUND_ORDER.md#verification).
 - Preserve original item-operation prefixes through nested callbacks: Remove28 sees the compacted list with the old parent/Inventory, pickup records loaded removal, and unheld native Destroy preserves its offsets through checkpoints. Capture movement frames, equal-pose writes and party resets before final state overwrites their history; stop an AI brain safely if spatial rollback fails.
-- Extend private source-ground state to authenticated allocation admission/retirement and version2 direct-array restoration, including inactive retained birth futures. Add an ordered semantic coordinator tested with genuine allocation and item transactions; complete production-server lifecycle/type32 activation remains pending. See [source-backed object order](docs/ORIGINAL_SOURCE_GROUND_ORDER.md).
+- Extend private source-ground state to authenticated allocation admission/retirement and version2 direct-array restoration, including inactive retained birth futures. Add an ordered semantic coordinator tested with genuine allocation and item transactions; complete production-server lifecycle/type32 activation remains pending. See [source-backed object order](docs/re/ORIGINAL_SOURCE_GROUND_ORDER.md).
 - Verify 483 selected cases across 32 files, the full TS7 production build for 1,085 authored files / 2,410 script modules, and the real Bates gameplay/checkpoint regression with clean application logs and server teardown. Preserve exact input/test-impact and erased-type proofs, fixed diagnostic limits and failed attempts. Recheck 7,811 source/data pins plus all script suppliers; receipt `local-data/test-results/2026-10-18-spatial-journal/verification-attempt1.json`, SHA256 `4659ee03a21c40d98615c86be22eb79c586fee12e75db50133cc9984f564df5a`.
-- Add a source-backed loaded/Find service over genuine fixed-roster allocations, with explicit modern acquisition order, offset-aware operation journals and reversible direct-array restoration. Add a maintained-bucket follower Near consumer path; reject missed moves, offset changes, pooled reuse and unsupported new allocations. Keep full server lifecycle/type32 activation pending. See [source-backed object order](docs/ORIGINAL_SOURCE_GROUND_ORDER.md).
+- Add a source-backed loaded/Find service over genuine fixed-roster allocations, with explicit modern acquisition order, offset-aware operation journals and reversible direct-array restoration. Add a maintained-bucket follower Near consumer path; reject missed moves, offset changes, pooled reuse and unsupported new allocations. Keep full server lifecycle/type32 activation pending. See [source-backed object order](docs/re/ORIGINAL_SOURCE_GROUND_ORDER.md).
 - Verify 290 selected tests across 21 fresh files, the complete TS7 build for 1,079 authored files / 2,410 scripts, and the real Bates gameplay/checkpoint regression with zero application errors or failed requests and clean server teardown. Release completed test-fixture graphs after a bounded allocation failure; retain the same diagnostic limits and all failed attempts. Close two exact animation-initializer functions through a protected derived Ghidra project, preserving the originals.
 - Connect real pointer hover to private source-backed object descriptions and authoritative SAP_EXAMINE0 hooks. Preserve veto effects and postcommit publication, reject stale epochs and unsupported trap/Generator dispatch, and provide an owned MES fixture plus an edit-preserving importer. Keep full original detail/action services separate. See [Object Examine](docs/OBJECT_EXAMINE.md).
 - Preserve mutable current ObjectIDs, exact TEMP_ID provenance and world-global sorted cache aliases separately from immutable source identities. Replay supported mobile/base-SEC link subsequences and certify distinct-key cache commutation without inventing global bootstrap order. Persist version2 reference state in schema41/rules-v58 checkpoints; protocol13 remains unchanged.
 - Fix retained-item replay through a genuine Manager-minted unchanged-registration capability, preserving allocation branding and the live registry. Verify 711 selected tests across 57 fresh files, the complete TS7 build for 1,077 authored files / 2,410 scripts, real-pointer private Examine and full workshop gameplay, plus Bates movement/use/checkpoint regression with clean logs and server teardown. Import the supplied system MES byte-exactly, keep retail data/candidates ignored, and retain all failed diagnostics separately. See [verification](docs/OBJECT_EXAMINE.md#verification).
 
-- Implement the complete position-refresh coordinator for native modes0/1/2, including captured LOCATION/current-map ordering, the entry render field 0x147 overwrite, two-handle selected refresh and independently committed script stages. Add shared numeric render storage, private ordered roof/wall/camera presentation machinery and transactional SAP_EXAMINE0 dispatch. Verify the lazy ObjectID getter and query cleanup against eight exact executable bodies; reject unsupported source-null captures instead of silently erasing their notification subjects. Full live queued refresh remains unfinished. See [position refresh](docs/ORIGINAL_POSITION_REFRESH.md).
+- Implement the complete position-refresh coordinator for native modes0/1/2, including captured LOCATION/current-map ordering, the entry render field 0x147 overwrite, two-handle selected refresh and independently committed script stages. Add shared numeric render storage, private ordered roof/wall/camera presentation machinery and transactional SAP_EXAMINE0 dispatch. Verify the lazy ObjectID getter and query cleanup against eight exact executable bodies; reject unsupported source-null captures instead of silently erasing their notification subjects. Full live queued refresh remains unfinished. See [position refresh](docs/re/ORIGINAL_POSITION_REFRESH.md).
 - Share current render field 0x147 with object lights, admit unplaced births only through genuine staged-registration/map proof, revalidate before first live leases and retire pending light graphs through weak token facades. Verify 576 targeted tests across 27 isolated files, the full TS7 build for 1,062 authored files / 2,410 scripts, and the default-driver scheduling-assisted Bates scene with clean application logs and server teardown. Keep schema40/rules-v57/protocol13; ordered presentation is available only to a future complete host profile.
-- Add a world-owned live object-reference registry with exact original ObjectIDs, separately identified modern allocations, activation incarnations and complete lifecycle provenance. Install it after finalized script/NPC birth transactions and persist it privately in checkpoint40/rules-v57; keep protocol13 unchanged. Add exact modern queue persistence groundwork and recover the native static-object predicate. Full queued position refresh remains unfinished. See [live references](docs/ORIGINAL_RUNTIME_REFERENCES.md).
-- Preserve effective Wading for all 18 native object types in private schema39/rules-v56 `objectTerrain` state. Keep the protocol13 character projection unchanged. Authenticate omitted future NPC graphs, items, Containers and Gold against their exact candidate allocations and creation bits; exclude inactive item birth futures from new saves so fresh-world restoration can reconstruct the saved universe. See [object terrain persistence](docs/ORIGINAL_OBJECT_TERRAIN.md).
+- Add a world-owned live object-reference registry with exact original ObjectIDs, separately identified modern allocations, activation incarnations and complete lifecycle provenance. Install it after finalized script/NPC birth transactions and persist it privately in checkpoint40/rules-v57; keep protocol13 unchanged. Add exact modern queue persistence groundwork and recover the native static-object predicate. Full queued position refresh remains unfinished. See [live references](docs/re/ORIGINAL_RUNTIME_REFERENCES.md).
+- Preserve effective Wading for all 18 native object types in private schema39/rules-v56 `objectTerrain` state. Keep the protocol13 character projection unchanged. Authenticate omitted future NPC graphs, items, Containers and Gold against their exact candidate allocations and creation bits; exclude inactive item birth futures from new saves so fresh-world restoration can reconstruct the saved universe. See [object terrain persistence](docs/re/ORIGINAL_OBJECT_TERRAIN.md).
 - Pass a frozen sealed-candidate game clock to script teleport, finalization and object-consequence host hooks while keeping the normal draft revoked. Delayed and restored script candidates no longer need to consult a potentially different live clock to prepare their later native requests.
 - Verify 630 selected tests across 27 fresh files and the full TS7 production build for 1,043 authored files / 2,410 script modules. Pass actual client/server movement, idle lighting, travel and checkpoint rewind. The complete Bates gameplay smoke also passes with the default graphics driver and scheduling-only test switches, without a software-renderer override; application errors and failed requests are empty and the server stops cleanly. Preserve the earlier unmodified-default first-frame failure; production graphics flags remain unchanged.
-- Recover base/four-overlay object-light fields from complete PRO/MOB/SEC/aggregate suppliers, preserving whole-field inheritance, sparse holes and literal ART0. Validate source Light ART metadata, palettes, frame geometry and atlas pixels. Add a deterministic importer with no-op reimports and preserved edit candidates; document [object light scope](docs/ORIGINAL_OBJECT_LIGHTS.md).
+- Recover base/four-overlay object-light fields from complete PRO/MOB/SEC/aggregate suppliers, preserving whole-field inheritance, sparse holes and literal ART0. Validate source Light ART metadata, palettes, frame geometry and atlas pixels. Add a deterministic importer with no-op reimports and preserved edit candidates; document [object light scope](docs/re/ORIGINAL_OBJECT_LIGHTS.md).
 - Add world-owned light nodes, opaque presentation incarnations, ordered sector registration, a separate animation clock and schema38/rules-v55 checkpoints. Share one derived-state batch for script Off changes and party placement, with apply preflights before physical writes. Admit only complete initial owner/SEC profiles with supported constant ambient; population, currency and movable-item bindings remain subsequent work. Keep protocol13 for the optional projection.
 - Add owned client mask handles, verified resource leases and ordered bright/Dark rendering using the recovered direct-point saturation rule. Preserve alpha, depth, existing filters, camera transforms and shared textures; retire stale map loads and removed handles. The modern full-resolution floor remains distinct from native buffered-grid/Wine pixel parity.
 - Pass the final full TS7 production build for 1,042 authored files and 2,410 script modules. Verify 365 selected existing regressions in 15 fresh processes, focused light suites, seven actual authority-world cases and 18 owned GPU pixel points. Keep animation updates out of the private command mutation revision. Preserve the default-driver failure where a visible, ready Chromium scene received no animation frames; the software-profile Bates gameplay run passes with clean application logs and server shutdown. An owned real client/server run verifies atlas intake, five PC slots, idle animation, travel, checkpoint rewind, retained allocations, retired masks and changed stage pixels.
 - Prepare type-32 map-event removal and multiple enqueue requests as one reversible batch, using a detached candidate script clock without advancing the last pump. Preserve duplicate/equal-time order and expire prepared work when its pump phase ends. Generalize the terrain service to all 18 native object types with allocation and conditional Critter guards; live noncritter queue/checkpoint/presentation integration remains unfinished. Keep schema 37, rules v54 and protocol 13.
 - Verify the complete TS7 production build for 1,019 authored files / 2,410 scripts and 139 selected regression cases across ten fresh files. Preserve the compiler-child sandbox rejection and corrected pooled-alias test fixture; retain the successful build only after proving the final change affects that standalone test. Recover 27 bounded native light/selection bodies with independent PE/CFG and original-project guards. Document authoritative Examine callbacks, mutable ambient colors, owner-light writeback and remaining lifecycle gaps.
 - Recheck the installed Bates scene after the terrain changes: movement, doors, containers, checkpoint rewind, pause and the explicit roof presentation diagnostic pass, with no application errors or failed asset requests and clean server shutdown. This is a modern-client regression run, not full queued native refresh or Wine comparison.
-- Add an optional source-backed roof kernel, private coverage/MES/SEC importer and per-map client FILL/FADE overlays. Preserve all source ART bits, table absence, original propagation order and raw-ground coverage; join actual loaded grid allocations and resources. Compose the supported accelerated corner/clipping calculation with lighting, trim and mirroring. Release filters and source bindings on world disposal; keep checkpoint schema 37, rules v54 and protocol 13. See [roof occlusion](docs/ORIGINAL_ROOF_OCCLUSION.md). Full queued refresh and other video modes remain unfinished.
+- Add an optional source-backed roof kernel, private coverage/MES/SEC importer and per-map client FILL/FADE overlays. Preserve all source ART bits, table absence, original propagation order and raw-ground coverage; join actual loaded grid allocations and resources. Compose the supported accelerated corner/clipping calculation with lighting, trim and mirroring. Release filters and source bindings on world disposal; keep checkpoint schema 37, rules v54 and protocol 13. See [roof occlusion](docs/re/ORIGINAL_ROOF_OCCLUSION.md). Full queued refresh and other video modes remain unfinished.
 - Verify 524 selected Node cases across 29 files, the full TS7 production build for 1,019 authored files / 2,410 script modules, all 136 UI cases / 1,188 assertions and owned roof/wall/Wading pixel fixtures. The ordinary Bates edge route clears/restores all 72 FILL states, retains source records and ART allocations, and passes stairs/save/load with clean logs and teardown. Observed retail FADE roofs are hidden indoors; the reached edge has no FADE requests, so roof-alpha pixels have the separate owned GPU witness. Retain 114 passing cases from nine unchanged files after exact dependency comparison, and run the remaining 410 freshly. Preserve rejected diagnostics and scope corrections.
-- Add optional original wall occlusion with a source-pinned private table importer, shared selection kernel and world-owned client controller. Preserve signed lookup semantics, protected walls, last-request assignment and roof references. Compose horizontal constant-alpha fading with static lighting, full original frame coordinates, mirror orientation and the original clipped corner calculation. Retain source flags, collision, picking and shared textures. See [wall occlusion](docs/ORIGINAL_WALL_OCCLUSION.md); native queue chronology, roof edge gradients and complete renderer parity remain unfinished.
+- Add optional original wall occlusion with a source-pinned private table importer, shared selection kernel and world-owned client controller. Preserve signed lookup semantics, protected walls, last-request assignment and roof references. Compose horizontal constant-alpha fading with static lighting, full original frame coordinates, mirror orientation and the original clipped corner calculation. Retain source flags, collision, picking and shared textures. See [wall occlusion](docs/re/ORIGINAL_WALL_OCCLUSION.md); native queue chronology, roof edge gradients and complete renderer parity remain unfinished.
 - Verify legacy direction and empty-component serialization for all 517 private Bates walls. Admit explicit instance stages and known zero low-bit omissions with canonical prototype/allocation guards, preserving source records. Pass 26 fresh client cases and retain 215 passing cases from 18 unchanged regression files after exact source comparison; pass the full TS7 build for 1,010 authored files / 2,410 script modules, all 136 UI cases / 1,188 assertions and owned wall/Wading pixel fixtures. The live original-data scene walks, uses both stairs and saves/restores downstairs with five visible wall-fade pairs, retained source allocations/textures and clean teardown. Keep earlier failed diagnostics; no Wine pixel parity is claimed.
-- Add source-backed `map.jmp` exits from complete, hash-pinned MapList/JMP suppliers. Share the original map readers between formats, converter and runtime intake; preserve record order, opaque words, empty tables and uncovered destinations. Add a source-pinned importer with unchanged-output no-ops and separate candidates for edited output. See [original jump points](docs/ORIGINAL_JUMP_POINTS.md).
+- Add source-backed `map.jmp` exits from complete, hash-pinned MapList/JMP suppliers. Share the original map readers between formats, converter and runtime intake; preserve record order, opaque words, empty tables and uncovered destinations. Add a source-pinned importer with unchanged-output no-ops and separate candidates for edited output. See [original jump points](docs/re/ORIGINAL_JUMP_POINTS.md).
 - Reserve the first PC jump before source tile/sector/follower callbacks and consume it through existing atomic party travel afterward. Preserve newly committed private source messages across activation. Keep native pump timing, cross-map serialization and destination notification 32 outside this adapter. Add owned cross-map and current-map JMP examples, use MapList keys 5000/5001, and advance rules to v54 with schema 37/protocol 13 unchanged.
 - Verify the jump adapter with 710 passing selected Node cases across 51 fresh files, the complete 136-case UI suite / 1,188 assertions, and the strict TS7 production build for 1,000 authored files and 2,410 script modules. The visible owned Electron run covers current-map and cross-map jumps, editable-TS Use, checkpoint rewind, terrain, private discovery and clean teardown without application errors. Preserve earlier diagnostics; these totals are selected regressions and owned gameplay, not complete campaign or Wine pixel-parity coverage.
 - Validate actual private import of four complete JMP suppliers with 23 records and the full 81-entry MapList, including genuine empty tables and Tulla's current-map records. Match source hashes, every decoded word and exact reconstruction against the retained census. Keep original-file intake separate from admitting destination geometry or claiming positive retail gameplay.
-- Connect script teleports and declared exits to destination Wading and controlled-PC townmap discovery in the existing atomic party placement transaction. Preserve no-op positions and saved checkpoint state; reject missing source coverage and rewind state before physical placement on later faults. Advance rules to v53 with schema 37 and protocol 13 unchanged. See [relocation state](docs/ORIGINAL_RELOCATION_STATE.md).
+- Connect script teleports and declared exits to destination Wading and controlled-PC townmap discovery in the existing atomic party placement transaction. Preserve no-op positions and saved checkpoint state; reject missing source coverage and rewind state before physical placement on later faults. Advance rules to v53 with schema 37 and protocol 13 unchanged. See [relocation state](docs/re/ORIGINAL_RELOCATION_STATE.md).
 - Expire old townmap replies immediately when a checkpoint load is admitted, recover the current pane after failed loads, and resume private reads when load/map activation completes without waiting for another rendered frame. Add editable owned wet/dry waystones and independently authored terrain/townmap bytes to the travel workshop.
 - Verify relocation with 666 passing selected Node cases across 47 files, the complete 136-case UI suite and a strict TS7 production build for 994 authored files and 2,410 script modules. Run the visible owned world through wet/dry teleports, checkpoint rewind and an expedition round trip, with observer privacy and clean teardown. Preserve the pre-cleanup townmap screenshot; retain earlier diagnostics. Full native queued refresh and Wine pixel parity remain unfinished.
 - Add per-character townmap exploration with original TMI/SEC metadata and private BMP projection, schema 37/rules v52 persistence and a visible interactive pane. Verify that earlier delivery with 398 selected Node cases, 134 UI tests and a TS7 build for 985 authored files plus 2,399 retail/nine owned scripts. Its actual Bates run verifies native pane input, exact bitmap requests, movement discovery and rewind under the recorded software graphics profile; full native queue and original Wine parity remain unfinished.
 
 ## 2026-10-17
 
-- Add an ordered authoritative tile/sector/direct-follower arrival coordinator. Snapshot the dense party order after sector Use, retain exact allocation leases, resolve each current physical NewSector27 attachment, ignore default vetoes and preserve prior commits on later faults. Apply the original Generator gate after rejecting unsupported trap metadata. Keep schema 35 / protocol 12 and advance rules to v50. Separate travel activation faults from post-travel script faults, and cancel stale routes/pending interactions after teleport. See [follower scripts](docs/ORIGINAL_FOLLOWER_SECTOR_SCRIPTS.md).
+- Add an ordered authoritative tile/sector/direct-follower arrival coordinator. Snapshot the dense party order after sector Use, retain exact allocation leases, resolve each current physical NewSector27 attachment, ignore default vetoes and preserve prior commits on later faults. Apply the original Generator gate after rejecting unsupported trap metadata. Keep schema 35 / protocol 12 and advance rules to v50. Separate travel activation faults from post-travel script faults, and cancel stale routes/pending interactions after teleport. See [follower scripts](docs/re/ORIGINAL_FOLLOWER_SECTOR_SCRIPTS.md).
 - Recover the central trap interceptor and its two metadata helpers through independent byte-verified Ghidra project copies. Establish metadata-bit precedence, the built-in 30000..30007 range and its ordering before NPC Generator suppression. Preserve all frozen inputs and original project files; leave native trap effects and cache timing outside the supported adapter.
 - Verify four additional native loader bodies, closing the SCR disk/runtime metadata bridge: eight-byte prefix plus record offset `0x28` establishes disk offset 48 for flags; code begins at byte 64 with 132-byte instructions. Confirm the converter's existing mapping without changing editable scripts. Keep direct-pointer mode, file/VFS and full native cache behavior outside the numeric-ID adapter.
 - Pass the strict TS7 production build for 946 authored files, all 2,399 retail/nine owned scripts and all 3,678 Node cases across 275 files, including 23 new cases, with no failures or skips. Execute 3,675 cases sequentially under the existing 512 MiB heap / 8 MiB semi-space / 1 GiB data bounds, plus three fresh standard launcher cases; peak test RSS is 497,124 KiB. Preserve the fixture-context, obsolete rules assertion and sandbox EPERM diagnostics. No current actual-source startup, renderer or Wine gameplay run is promoted from earlier evidence.
 - Recheck 25,900 current implementation, runtime and native-evidence inputs in `local-data/test-results/2026-10-17-follower-sector-scripts/run2/verification.json`, SHA-256 `36e15f4e3fc54473ef2004a3af467a99a58e5f61f4968b47e9d32ef789fe608a`. Keep all earlier receipts and failed diagnostics intact.
-- Add authoritative controlled-PC sector Use after tile Use on sector crossings. Share immutable SEC source metadata while independently indexing sector headers; persist the modified three-word header, including ID-only replacement/removal, in a bounded private world overlay. Keep dirty markers sticky and invocation-local custom attachment data fresh. Support loaded mod-script identities, conditional writeback, faults and reversible header/shared-state transactions. See [sector scripts](docs/ORIGINAL_SECTOR_SCRIPTS.md).
+- Add authoritative controlled-PC sector Use after tile Use on sector crossings. Share immutable SEC source metadata while independently indexing sector headers; persist the modified three-word header, including ID-only replacement/removal, in a bounded private world overlay. Keep dirty markers sticky and invocation-local custom attachment data fresh. Support loaded mod-script identities, conditional writeback, faults and reversible header/shared-state transactions. See [sector scripts](docs/re/ORIGINAL_SECTOR_SCRIPTS.md).
 - Move checkpoints to schema 35 / rules v49 with `originalSectorScripts`, validated source coverage and server-module identities, atomic restoration and older-save rejection; retain protocol 12. Publish quiet sector mutations mid-route and preserve captured-location/current-map ordering after tile-triggered teleport. Strengthen tile and sector lifetime checks so prepared restores cannot outlive their authority world, controlled-PC allocation or script service. Full queued position refresh and other native sector notifications remain unfinished.
 - Pass the complete TS7 production build for 944 authored files, all 2,399 retail/nine owned scripts and 3,655 Node cases across 274 files, including 32 new cases, with no failures or skips. Run 3,652 cases freshly in 273 sequential processes; retain only three launcher-contract cases after exact six-source byte/stat checks. Real twelve-sector startup verifies twelve zero-number sector headers, 100 positive tile headers, schema 35 state, healthy ownership and real teardown in 10.73 seconds at 469,964 KiB peak RSS; test-file peak is 495,976 KiB under unchanged diagnostic caps. Recheck 30,240 inputs in `local-data/test-results/2026-10-17-sector-scripts/run1/verification.json`, SHA256 `16730ffc86e156a22b0f8522ac8c8df34ad25e1cade2674a648d2b700bd335c1`. Keep repaired fixture/typeguard failures as diagnostics. Owned worlds establish executable behavior; the source-only startup supplies no new rendered/Wine campaign acceptance.
-- Recover three missing [position-refresh prerequisites](docs/ORIGINAL_REFERENCES.md#recovery-and-terrain-prerequisites) in an independent guarded Ghidra copy: saved-ID recovery's map/positional-query gate, SEC tile-AID lookup/failure and Wading flag-set invalidation. Verify all bodies/raw spans, 59 frozen inputs and nine untouched original project files. Distinguish Wading `0x20000` from DontLight `0x100000`; do not apply the latter's render-mask change to Wading. Native queued refresh and its presentation/loading delegates remain unfinished.
-- Retain compact byte-backed SEC tile/sector script headers in authoritative source intake, without retaining a second sector/object graph. Add trusted copied-header invocation and source-bound tile execution for PC/NPC movement, with the moving critter as triggerer, null attachee/extra and SAP_USE. Recover five exact native functions proving that local header changes are discarded while the original header is written back and the tile/list marked modified; preserve that behavior rather than using object-attachment persistence. Shared state, RNG, timers, presentation and modification markers commit or roll back together. See [tile scripts](docs/ORIGINAL_TILE_SCRIPTS.md).
+- Recover three missing [position-refresh prerequisites](docs/re/ORIGINAL_REFERENCES.md#recovery-and-terrain-prerequisites) in an independent guarded Ghidra copy: saved-ID recovery's map/positional-query gate, SEC tile-AID lookup/failure and Wading flag-set invalidation. Verify all bodies/raw spans, 59 frozen inputs and nine untouched original project files. Distinguish Wading `0x20000` from DontLight `0x100000`; do not apply the latter's render-mask change to Wading. Native queued refresh and its presentation/loading delegates remain unfinished.
+- Retain compact byte-backed SEC tile/sector script headers in authoritative source intake, without retaining a second sector/object graph. Add trusted copied-header invocation and source-bound tile execution for PC/NPC movement, with the moving critter as triggerer, null attachee/extra and SAP_USE. Recover five exact native functions proving that local header changes are discarded while the original header is written back and the tile/list marked modified; preserve that behavior rather than using object-attachment persistence. Shared state, RNG, timers, presentation and modification markers commit or roll back together. See [tile scripts](docs/re/ORIGINAL_TILE_SCRIPTS.md).
 - Save tile modification markers in schema 34 / rules v48, with source identity, same/fresh-server restoration and older-save rejection. Keep protocol 12. Publish quiet tile effects as mutations even during an unfinished route; preserve completed placement on script faults, cancel faulted original follower tasks and prevent retired AI entries from running callbacks after a same-tick registry replacement. Update native smoke schema expectations. Full type-32 position refresh, sector-script execution and original bootstrap remain unfinished.
 - Pass the full TS7 production build for 941 authored files, all 2,399 retail/nine owned scripts and all 3,623 Node tests across 272 sequential files, including fifty new tile/copy/AI cases, with no failures or skips. Actual twelve-sector source startup verifies 100 tile headers, twelve sector headers, schema 34 state, healthy ownership and real teardown in 11.13 seconds at 471,320 KiB peak RSS; test-file peak is 471,404 KiB under unchanged diagnostic caps. Recheck 30,168 inputs in `local-data/test-results/2026-10-17-tile-scripts/run1/verification.json`, SHA256 `3dfd971f33d0b6e65ce80838b6f91be62ba83e006ec753384d60eab84e176459`. This source-only startup invokes no scripts or game ticks and supplies no new rendered/Wine campaign acceptance.
-- Recover the five-function [sector-script contract](docs/ORIGINAL_SECTOR_SCRIPTS.md) in a separate byte-verified Ghidra project copy. The original compares all three header words and persists the modified header, including ID-only removal/replacement, unlike tile execution and the comparison source's apparent two-word condition. Preserve the first raw-window boundary failure; a fresh bounded export and postexit finalizer pass with all nine original project files unchanged. Sector execution itself remains the next implementation step.
-- Recover the remaining original pool initialization, free-slot acquisition, free-index growth, generation setter and requested-handle functions against exact executable bytes. Implement the shared bounded pool with native header/generation arithmetic, LIFO reuse, requested-handle restoration and detached snapshots. Preserve the original non-top request/free-prefix anomaly and zero-live scan gate; reject unsafe pointer-domain operations. Keep the initializer's returned seed word explicit because its clock source is not yet attributed. See [object pool](docs/ORIGINAL_OBJECT_POOL.md).
+- Recover the five-function [sector-script contract](docs/re/ORIGINAL_SECTOR_SCRIPTS.md) in a separate byte-verified Ghidra project copy. The original compares all three header words and persists the modified header, including ID-only removal/replacement, unlike tile execution and the comparison source's apparent two-word condition. Preserve the first raw-window boundary failure; a fresh bounded export and postexit finalizer pass with all nine original project files unchanged. Sector execution itself remains the next implementation step.
+- Recover the remaining original pool initialization, free-slot acquisition, free-index growth, generation setter and requested-handle functions against exact executable bytes. Implement the shared bounded pool with native header/generation arithmetic, LIFO reuse, requested-handle restoration and detached snapshots. Preserve the original non-top request/free-prefix anomaly and zero-live scan gate; reject unsafe pointer-domain operations. Keep the initializer's returned seed word explicit because its clock source is not yet attributed. See [object pool](docs/re/ORIGINAL_OBJECT_POOL.md).
 - Add an initial source-scoped runtime reference registry to authoritative startup and inventory admission. Register required prototypes, active mobiles and selected statics in per-map virtual pools; bind selected entries to exact Manager allocation leases. Keep source-only lookup as inert metadata, expire retained capabilities on teardown and include registry identity in content identity. Preserve the immutable reference baseline separately from mutable ownership. The explicit modern seed and source-required prototype universe do not reproduce complete native bootstrap or save mutable allocation history.
 - Pass the complete TS7 production build for 934 authored files, all 2,399 retail/nine owned modules, test typechecking and 678 focused cases across 41 sequential processes, including 23 new pool/registry cases. Real-data startup verifies 10,875 virtual allocations, 10,474 source references, 3,189 selected entities, 7,001 source-only targets, actual GUID/prototype lookups and real teardown. Peak RSS is 317,820 KiB for tests and 482,572 KiB for the 9.48-second startup, under unchanged diagnostic caps. Preserve the initial literal-field typing failure and receipt helper's startup-log path mismatch. Recheck 22,723 implementation/runtime/evidence inputs; receipt `local-data/test-results/2026-10-17-runtime-references/run2/verification.json`, SHA256 `3dc8aff9006e33cf796053c42a7b2f15609ec94a8fd0259344cd16d5e58e0015`. No new rendered gameplay, queued position refresh, full native bootstrap or campaign acceptance is claimed.
 - Add Manager-owned allocation leases and use them in original source bindings and reviewed unlisted inventory guards. Released pooled entities cannot revive earlier proofs even when their ID and component aliases are restored. Revoke before teardown observers, retain lifetimes through publication and map movement, and reject foreign/unregistered captures. Leases retain no strong world graph. Give disposable-world tests a JavaScript job boundary so weak-reference kept objects can expire within the unchanged diagnostic limits. Recover the original allocator's separate normal/requested-handle branches and confirm that its permanent-ID removal entry is a no-op; full native pool initialization and free-slot ordering remain pending.
 - Verify allocation-lifetime changes with the full TS7 production build, all 2,399 retail/nine owned modules and 655 focused cases across 39 sequential file processes. Recheck actual-source startup, 7,417 mobile records, 10,474 references, 3,189 selected entities and real lease invalidation on server stop; peak RSS is 315,240 KiB for tests and 472,004 KiB for startup under unchanged diagnostic caps. Retain initial capped diagnostics, the corrected proxy-identity fixture, sandbox loopback denial and first receipt-validator path-scope error. Recheck 22,607 inputs/evidence files; receipt `local-data/test-results/2026-10-17-allocation-leases/run2/verification.json`, SHA256 `6aa1976ed188a191e9ad9f185378008cc1216df7368c879a7c4c62f044724b54`. No new rendered gameplay, native bootstrap or campaign acceptance is claimed.
 - Add authority-owned original source-reference baseline bindings, exact selected-allocation guards and startup parent/inventory/cache consistency checks. Native profiles retain unselected source targets and overlay allocation epochs without granting ECS/query/transfer access; editor profiles explicitly retain selected scope. Preserve omitted static null aliases, bind content identity only for source-enabled worlds and dispose private caches at teardown. Avoid retaining a second complete resolved mobile field graph. Expire disposed binding validation state and release all world captures even when diagnostics retain the capability; freeze inherited null-ID views.
-- Complete an isolated native object-postpass trace with verified map-open caller/path: 7,423 target objects, 8,850 lock returns and exact descending handle/ID/frame checks. Preserve the preceding unnamed 48-object pass separately. Reproduce GDB's mixed-mode displaced-stepping fault with an owned ELF64/compat32 program; disabling displacement passes instruction-result checks and the subsequent game trace. Join all 7,417 base GUIDs with zero prototype/raw-ID mismatches, observing one reverse aggregate-order run after six additional GUIDs also seen in the earlier pass. Recheck 732 audit inputs at 200,920 KiB peak RSS. A separate actual-MDY audit byte-exactly joins those six to one PC and five reciprocal inventory items, including its Gold cache; all six use different handles, pool slots and data pointers between passes, and the target visits them in reverse MDY order. Its 68 input guards remain unchanged at 88,812 KiB peak RSS. Retain all failed attempts, immutable evidence and unchanged-input/cleanup guards. Full allocation history, native bootstrap, sector/Find registration and queued position-refresh dispatch remain unverified. See [object references](docs/ORIGINAL_REFERENCES.md).
+- Complete an isolated native object-postpass trace with verified map-open caller/path: 7,423 target objects, 8,850 lock returns and exact descending handle/ID/frame checks. Preserve the preceding unnamed 48-object pass separately. Reproduce GDB's mixed-mode displaced-stepping fault with an owned ELF64/compat32 program; disabling displacement passes instruction-result checks and the subsequent game trace. Join all 7,417 base GUIDs with zero prototype/raw-ID mismatches, observing one reverse aggregate-order run after six additional GUIDs also seen in the earlier pass. Recheck 732 audit inputs at 200,920 KiB peak RSS. A separate actual-MDY audit byte-exactly joins those six to one PC and five reciprocal inventory items, including its Gold cache; all six use different handles, pool slots and data pointers between passes, and the target visits them in reverse MDY order. Its 68 input guards remain unchanged at 88,812 KiB peak RSS. Retain all failed attempts, immutable evidence and unchanged-input/cleanup guards. Full allocation history, native bootstrap, sector/Find registration and queued position-refresh dispatch remain unverified. See [object references](docs/re/ORIGINAL_REFERENCES.md).
 - Verify the source-binding integration with the TS7 production build for 929 authored files, all 2,399 retail/nine owned scripts and 321 passing focused cases across 25 sequential processes. Include 13 new cases and real-data headless startup over 7,417 mobile records: 10,474 reference edges, 3,189 selected source entities, 7,001 source-only targets and healthy 93-owner/303-item ownership. Startup/teardown and unchanged-input guards pass at 480,972 KiB peak RSS under the unchanged diagnostic caps. Receipt: `local-data/test-results/2026-10-17-native-reference-bindings/run3/verification.json`, SHA256 `72c0af959c6a8656805eb78a80cafdaa36eff6f78de97f22e040db1e821b6baf`. Preserve failed helper/check attempts and the isolated pre-attachment WineDbg failure; no new full-suite, rendered-game or native gameplay acceptance is claimed.
 - Add shared original reference conversion, native permanent-ID comparison/cache operations and an ordered own-field restoration view. Preserve all untouched ObjectID bytes, distinguish inherited fields from null pointers, retain sparse slots and keep derived handles separate from source-record hashes. Recover the complete normal reference-field tables in a separate Ghidra project copy; all scalar/array entries match the shared schemas. Guard the original analysis project unchanged.
-- Audit actual source references independently of native live allocation: ShopMap has 79 owned non-null GUID references, Arcanum has 10,485 across 7,423 active mobiles, and the twelve retained SECs have no owned reference fields across 2,773 records. Every mobile reference joins an active source allocation. Confirm six reached Teleported objects and the separate +1 Game-Time millisecond position-refresh event; source joins and conversion kernels do not establish native pool membership or full world bootstrap. See [object references](docs/ORIGINAL_REFERENCES.md).
+- Audit actual source references independently of native live allocation: ShopMap has 79 owned non-null GUID references, Arcanum has 10,485 across 7,423 active mobiles, and the twelve retained SECs have no owned reference fields across 2,773 records. Every mobile reference joins an active source allocation. Confirm six reached Teleported objects and the separate +1 Game-Time millisecond position-refresh event; source joins and conversion kernels do not establish native pool membership or full world bootstrap. See [object references](docs/re/ORIGINAL_REFERENCES.md).
 - Verify the reference layer with the complete TS7 production build for 927 authored files, all 2,399 retail/nine owned scripts, test typechecking and 246 passing cases across twenty sequential processes. Include 38 new conversion/cache/object-pass cases, preserve the corrected negative-fixture typing failures, and retain the 512 MiB heap / 8 MiB semi-space / 1 GiB test data limits. Independent review fixes wrong-type hidden own fields being silently omitted and adds regression coverage. Peak test RSS is 290,616 KiB. Recheck 14,511 implementation/source/evidence inputs and unchanged source directories; receipt `local-data/test-results/2026-10-17-native-references/run2/verification.json`, SHA256 `60723f665adb00997ae5963a2db944015826373a7241b3507273bc4d2f230320`. No new full-suite, rendered-game or Wine gameplay acceptance is claimed.
 - Apply explicitly supplied MD, DES and MDY stages to immutable original mobile state before regional selection. Preserve original full records, cumulative effective fields, last serialized masks, per-field origins and separate allocation epochs when a deleted GUID returns. Add the distinct v3 overlay census, byte-backed source reproof and real authority startup admission; changed flags, pose and reciprocal inventory state become the admitted baseline. Keep empty/omitted sources distinct and reject mixed profiles, text patches, sector differences and patched unlisted inventory without a complete lineage review. Compact report provenance to avoid repeatedly serializing inherited origin tables.
 - Verify the overlay-state integration with the TS7 production build for 918 authored files, all 2,399 retail/nine owned modules, test typechecking and 208 passing cases across seventeen sequential processes. Include 43 new footer/state/proof/authority cases and two 10,000-update regressions, with peak test RSS 309,312 KiB under the unchanged diagnostic caps. Remove quadratic lineage copying and event-ownership scanning. Preserve the initial assertion expectation, TS assertion-target typing error and compiler-child sandbox denial alongside their corrected checks.
 - Recover three additional exact native function bodies for loaded module GUID access, mounted repository lookup and DAT footer parsing. Add a bounded shared footer reader and source-byte retention predicate; confirm DAT1's GUID overlaps the marker and both retained archive copies match all four inspected aggregate prefixes. This remains conditional source evidence: mounted supplier selection, live aggregate retention and native bootstrap are unverified.
 - Verify actual source-state application with complete raw PRO closure: ShopMap keeps 41 active allocations after forty identical-value parent writes, while six oracle MDY objects extend Arcanum's 7,417 records to 7,423 active allocations. Preserve field origins, source spans, events and all supplied inputs; the large phase peaks at 255,484 KiB RSS. Recheck 13,604 implementation/source/evidence inputs and observed directories. Receipt: `local-data/test-results/2026-10-17-mobile-overlay-state/run1/verification.json`, SHA256 `65e2532a58d0195454f7ff189c617027a224f0cce66b584a8dcae9c92590b0ee`. Actual v3 regional startup and Wine/rendered parity remain separate; authority startup acceptance uses owned byte fixtures.
-- Add bounded shared readers for original `mobile.mdy`, `mobile.des` and `mobile.md`, plus standalone object-difference frames. Preserve headerless full records, all supported deletion ObjectIDs, outer/inner difference identities, native TYPE-dependent masks, explicit nulls, immutable sparse fields and exact source spans/hashes. Share the existing field codec without changing complete-record behavior. Decode the actual six dynamic objects and forty ShopMap differences against both retained identical 41-record aggregates; recheck source bytes and native Save inventories. Overlay application, reference restoration, supplier precedence and native bootstrap remain unfinished. See [mobile overlays](docs/ORIGINAL_MOBILE_OVERLAYS.md).
+- Add bounded shared readers for original `mobile.mdy`, `mobile.des` and `mobile.md`, plus standalone object-difference frames. Preserve headerless full records, all supported deletion ObjectIDs, outer/inner difference identities, native TYPE-dependent masks, explicit nulls, immutable sparse fields and exact source spans/hashes. Share the existing field codec without changing complete-record behavior. Decode the actual six dynamic objects and forty ShopMap differences against both retained identical 41-record aggregates; recheck source bytes and native Save inventories. Overlay application, reference restoration, supplier precedence and native bootstrap remain unfinished. See [mobile overlays](docs/re/ORIGINAL_MOBILE_OVERLAYS.md).
 - Recover eleven exact native function bodies and two existing instruction regions against the original executable. Confirm nonzero matching module-GUID aggregate retention, module preprocessing order, descending pool-slot traversal, current-map access and sector-lock recursion gates. Preserve the partial first export and distinguish immutable parser rejection from native difference failure that can follow partial writes and Find relocation.
 - Verify the overlay readers with the TS7 production build for 907 authored files and all 2,399 retail/nine owned scripts, the test typecheck and 165 passing related tests across thirteen separate bounded processes. Include 25 new byte-fixture cases; peak test RSS is 290,288 KiB. Recheck 12,893 implementation/source/evidence inputs and unchanged native Save inventories. Receipt: `local-data/test-results/2026-10-17-mobile-overlays/run1/verification.json`, SHA256 `3a1a511b3824475c9e9e0ffd71bdfc3baa3fb8069062570f70c710768d9aa506`. Preserve the initial compiler-child sandbox denial and diagnostic-helper whitespace error. No new full Node suite, rendered game or Wine gameplay session is claimed.
 - Add a world-owned authoritative ground ledger with independent ordered loaded-tile and sector Find lists, explicit membership events, exact allocation guards and atomic commit/rollback. Bind an optional owned Generic profile to ordinary pickup/drop, script destruction and checkpoints. Two workshop stones can occupy one tile and preserve equal-key reinsertion history; default worlds retain their existing occupancy rules. Save exact lists in schema 33 / rules v47, retaining protocol 12 and rejecting older development saves. Native bootstrap, retail ordered queries and automatic junk-pile/drop/decay behavior remain unfinished. See [owned ground order](docs/OWNED_GROUND_ORDER.md).
@@ -1400,7 +1400,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 - Connect declared Container birth content to world loading, one shared prototype initialization, script object resolution, common registration, AI restore membership and checkpoints. Add readable transactional `ctx.game.createContainer`, separate audience-specific `nativeContainers` publication and Base/Visual-only client replicas with asynchronous rendering/retirement. Add an owned Pile builder station with independently authored PRO/MES/ART/SEC data and the same source pixels in its PNG. Advance protocol to 12, checkpoint schema to 32 and rules to v46. Retail gift/drop query ordering, collapse and decay remain subsequent work.
 - Verify live Container integration with the strict TS7 production build for 871 authored files, all 2,399 retail/nine owned scripts, all 3,271 Node tests and 133 focused cases. The full native inventory workshop passes in 136,456 ms with zero application errors/failed requests and a stopped host, including 1,689 exact source-color scene pixels in six colors, private observer state, prebirth rewind, retained replay and active checkpoint restoration. Recheck all 24,901 frozen inputs after every runner. Receipt: `local-data/test-results/2026-10-17-container-integration/run8/verification.json`, SHA256 `f394c06528f670cd77e8ba49685f48c44a32e8bb8531cf8314023336cd0df98a`. Full Node time 12m30s, peak RSS 3,374,548 KiB. Retail Container bootstrap, ordered queries, gift/drop, collapse, decay and Wine parity remain unfinished.
 - Fix the owned Container atlas exporter to derive rotation, palette and timing metadata from its parsed ART; retain strict Sprite validation and red/green loader regressions. Verify actual stage pixels without promoting the live sprite into a Pixi render group during extraction. Preserve the independently reproduced Xvfb frame-delivery stall and the explicit test-only `--disable-frame-rate-limit` setting. Update privacy tests to validate canonical public Container templates before narrowly allowing their name metadata; forged private fields still reject. Keep exact workshop atlas and ownership assertions current and preserve failed attempts and their count correction.
-- Add the original junk-pile Container foundation: strict PRO/facts/MES/ART intake, one atomic recipe/Container prototype registry, privately minted owners, mixed Container/item/Gold transactions, exact retained replay and same/fresh restoration. Add separate Base/Visual-only client staging with pool ownership and retirement guards, and preserve the original Container branch that skips the KeyRing finalizer after insertion. The initial profile supports stationary basic 3023/runtime 3043 piles and empty-only destruction; live original-world bootstrap, networking, collapse and decay remain unfinished. Protocol 11/schema 31/rules v45 are unchanged while the production world remains unbound. See [junk piles](docs/ORIGINAL_JUNK_PILES.md).
+- Add the original junk-pile Container foundation: strict PRO/facts/MES/ART intake, one atomic recipe/Container prototype registry, privately minted owners, mixed Container/item/Gold transactions, exact retained replay and same/fresh restoration. Add separate Base/Visual-only client staging with pool ownership and retirement guards, and preserve the original Container branch that skips the KeyRing finalizer after insertion. The initial profile supports stationary basic 3023/runtime 3043 piles and empty-only destruction; live original-world bootstrap, networking, collapse and decay remain unfinished. Protocol 11/schema 31/rules v45 are unchanged while the production world remains unbound. See [junk piles](docs/re/ORIGINAL_JUNK_PILES.md).
 - Verify the Container foundation with the TS7 production build for 855 authored files, all 2,399 retail/eight owned script modules, all 3,210 Node tests and 128 focused cases. The rendered inventory workshop passes in 129,998 ms with zero application errors/failed requests and a stopped host. Recheck all 24,937 frozen implementation/runtime/script/selected-source inputs after all runners. Preserve the failed attempts, outdated coordinator test double and a deterministic idle-publication revision regression; the corrected test checks the synchronous rejected handler without weakening ownership/privacy assertions. Receipt: `local-data/test-results/2026-10-17-container-foundation/run3/verification.json`, SHA256 `cb05fedfe4968e61ba3d4128952862c8a67deb9f28308cd4ff37ecc167815449`. Full Node time 12m11s, peak RSS 3,508,088 KiB. Dynamic original Container rendering and Wine parity remain unwitnessed.
 - Share native first-NAME lookup with lazy original DLG IN/NI conditions, using current direct followers and the exact substitute gates. Add transactional GF/LC conditions and effects, strict PS/XP/FP syntax and complete unchanged280-row Lukan compilation. Implement the full original gift/drop orchestration with normal-veto fallbacks, ordered pile collection and required native leaf capabilities; owned worlds verify it without claiming retail gift admission. Advance rules to v45, retaining protocol11/schema31. Lukan's social/heartbeat profile and dynamic pile/decay authority lifecycle remain in progress. See [dialogue item work](docs/SCRIPT_ITEM_TRANSFERS.md#original-dialogue-items).
 - Verify v45 with846 authored TS7 files,2399 retail scripts/eight owned modules, all3150 Node tests and136 focused cases. The actual original-world shop and rendered inventory workshop pass with zero application errors/failed requests and stopped hosts; native condition diagnostics follow the wine before/after real Buy/Sell. Fix two reproduced faults: a caught/repaired condition validation could escape draft poisoning, and same-draft Gold birth replaced the registry expected by an earlier NAME read. Retain exact baseline/candidate registry proofs and real mixed-birth/rollback regressions. Recheck24842 implementation/runtime/script inputs and65653 native inputs after all runners. Receipt: `local-data/test-results/2026-10-17-dialogue-items/run3/verification.json`, SHA256 `bbaaa3bf89efa379ff72e3e265c2b3b2552769c637da43d43ace633f954ec2e0`. Full Node peak RSS3147776KiB; workshop130263ms, unchanged memory caps. Retail gifts and Wine parity remain unwitnessed.
@@ -1409,11 +1409,11 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 - Connect original PC Use, NPC door arrival and follower Near to the source goal/permission kernels in one authoritative script transaction. Preserve repeated live Unlock/Use resolution, permitted veto effects and fault rollback; use candidate party/inventory state for native key sharing. Add optional byte-backed fixed Key/KeyRing intake, guarded source approach/final frames, original timed-lock hours and final candidate Off checks. Prove real Manager/Prototype Visual wrappers without substituting prototype ART for instance ART. Advance rules to v43, retaining protocol11/schema31. Native combat AP, raycasts, animation timing, original key acquisition and denial-specific feedback remain unfinished.
 - Pass strict TS7/production builds for 834 authored files, 2,399 retail scripts and eight owned modules, all 3,027 Node tests and 64 focused service cases. The actual Electron/TCP original entrance uses the new adapter and passes indoor roof/source sprite pixels, unchanged Talk/Barter, Buy24/Sell5, private observer and UI Save/Load checks. The rendered inventory workshop also passes; both record zero application errors or failed requests and stopped hosts. Recheck all 22,298 implementation inputs and the complete 65,491-input original closure after all runners. Preserve failed attempts, including the 640×480 Xvfb screen that let development panels cover the sprite; the accepted explicit1280×1024 run keeps every pixel assertion. Receipt: `local-data/test-results/2026-10-17-portal-live/run6/verification.json`, SHA256 `5a827047becd1028c5e0549662d7dc136c27806d31c741fac40ea6337eec0f9d`. Native key sharing remains unwitnessed on this NeverLocked/empty-hook entrance; Wine parity and the original-spawn route remain unfinished.
 
-- Add source-attested lazy script slots and editable `game.changeScript`/original opcode99, retaining flags, counters and typed data. Reproduce native final-header comparison across nested calls; verify rollback, optional-slot rewinds, fresh restoration and generated registration. Advance rules to v42, retaining protocol11/schema31. Verified opening/closing, permission and local-party keyring kernels are implemented; their complete live adapter remains unfinished. See [portal actions](docs/ORIGINAL_PORTAL_ACTIONS.md).
+- Add source-attested lazy script slots and editable `game.changeScript`/original opcode99, retaining flags, counters and typed data. Reproduce native final-header comparison across nested calls; verify rollback, optional-slot rewinds, fresh restoration and generated registration. Advance rules to v42, retaining protocol11/schema31. Verified opening/closing, permission and local-party keyring kernels are implemented; their complete live adapter remains unfinished. See [portal actions](docs/re/ORIGINAL_PORTAL_ACTIONS.md).
 - Pass the TS7 production build for 827 authored files, 2,399 retail scripts and eight owned modules; all 2,975 Node tests pass. The rendered inventory workshop passes with zero application errors or failed requests and a stopped server. All 21,982 pinned source/runtime/example inputs are unchanged. Receipt: `local-data/test-results/2026-10-17-portal-actions/run2/verification.json`, SHA256 `c1c0ef4d1798956f6aa79286543c58bade7347e3b4846e602f9a17b47de21745`. Actual converted SCR1053 passes four replacement/rollback cases over controlled objects, preserving 4,824 inputs; original death-route and Wine parity remain unverified. Preserve partial attempts and correct obsolete nil-slot and exact-public-revision test assumptions while retaining foreign-owner and item-conservation checks.
 
 - Verify ordinary original shop entry through the real Electron/TCP client: original door Use, indoor movement and roof uncovering expose Gaylin; Talk/Barter, buying for 24 Gold, selling for 5 and UI Save/Load preserve the same NPC, wine and Gold. Confirm the complete source sprite and three actual scene colors before/after load, normal near AI callbacks, observer trade rejection, private state and clean teardown with no application errors or failed requests. Use a labelled outdoor setup point, without claiming a walk from spawn or Wine parity. Receipt: `local-data/test-results/2026-10-17-shop-entry/run15/verification.json`, SHA-256 `ae5ba32c1661d52290f108e861c1016b95e3cd53944342ece1d12eef847aeab1`.
-- Fix identical speaker rosters disappearing after map presentation reset and pending Talk being invalidated by a mutation carrying its older Use command. Require current private ACKs and retain newer-command, stale-reply and world/player replacement guards. Pass 69 related regressions and the strict TS7 production build for 819 authored files, 2,399 original scripts and eight owned modules. Preserve the earlier full-suite baseline without claiming a new full run. Document original portal fields, flag masks, opening/notification evidence and remaining scripted-door gaps in [original shop entry](docs/ORIGINAL_SHOP_ENTRY.md).
+- Fix identical speaker rosters disappearing after map presentation reset and pending Talk being invalidated by a mutation carrying its older Use command. Require current private ACKs and retain newer-command, stale-reply and world/player replacement guards. Pass 69 related regressions and the strict TS7 production build for 819 authored files, 2,399 original scripts and eight owned modules. Preserve the earlier full-suite baseline without claiming a new full run. Document original portal fields, flag masks, opening/notification evidence and remaining scripted-door gaps in [original shop entry](docs/re/ORIGINAL_SHOP_ENTRY.md).
 
 - Verify merchant selling with strict TS7/production builds for 819 authored files, 2,399 original scripts and eight owned modules; all 2,897 Node tests pass without failures, cancellations or skips. Pass 130 rendered Electron cases / 1,149 assertions and the native inventory-workshop loop, with no recorded application errors or failed requests and stopped child hosts. Restore the production UI and recheck all 13,284 non-Markdown source/fixture hashes, 377 runtime inputs and the complete original-data closure. Final receipt: `local-data/test-results/2026-10-17-merchant-sale/verification.json`, SHA-256 `626c41aa34cd0a9338e9792caf2f9c3b7568af6394fe42519258dd1cffc1f1cb`. Native workshop automation uses renderer evaluation; original merchant/Wine parity remains unverified. Project-local scratch and memory limits are unchanged.
 
@@ -1550,7 +1550,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   strict TS7 checks for 601 authored files and production builds pass.
   Native original temple travel/save-load, owned travel and character creation
   regressions pass without application errors or failed asset requests.
-  See [dialogue coverage](docs/ORIGINAL_DIALOGUE_AND_PARTY.md) and
+  See [dialogue coverage](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md) and
   [host transaction API](docs/SCRIPTING.md#host-driven-dialogue-transactions).
 
 - Added original Shrouded Hills/Panarii temple region conversion with exact
@@ -1572,7 +1572,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   and finishes without runtime errors or failed requests; owned travel and
   creation regressions also pass. Original conversations, recruitment,
   complete ambient lighting and campaign simulation remain unfinished. See
-  [source region coverage](docs/ORIGINAL_REGIONS.md).
+  [source region coverage](docs/re/ORIGINAL_REGIONS.md).
 
 - Added lossless version-119 readers and structural encoders for all 18 original
   object schemas and complete sequential sectors. Preserve sparse slots,
@@ -1599,7 +1599,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   owned travel and original Bates stairs pass. Native runs report no runtime
   errors or failed requests; observer privacy, fresh-host creation restore and
   child-process lifecycle checks pass. See
-  [dialogue and party coverage](docs/ORIGINAL_DIALOGUE_AND_PARTY.md).
+  [dialogue and party coverage](docs/re/ORIGINAL_DIALOGUE_AND_PARTY.md).
 
 - Added authoritative character creation with the original eight races, twelve
   legal race/gender combinations, five-point attribute allocation, names,
@@ -1773,7 +1773,7 @@ source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
   data loss, and remaining coverage. This is an audit delivery; gameplay and converted assets
   are unchanged. Validation: 201 focused tests, strict TS7 checks and independent
   C assertions for 1,958 enum members / 120 numeric macros pass.
-  See [original formats](docs/ORIGINAL_FORMATS.md).
+  See [original formats](docs/re/ORIGINAL_FORMATS.md).
 
 - Added an explicit original-waypoint adapter for the two reviewed Bates guards.
   It derives routes, original initial index and matching standpoints from loaded

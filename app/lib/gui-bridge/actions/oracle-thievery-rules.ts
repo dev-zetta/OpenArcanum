@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Oracle-validated Arcanum 1.0.7.4 Thievery mechanics:
- * - Pick Locks (docs/ORIGINAL_LOCKPICKING.md): Master halves positive DC,
+ * - Pick Locks (docs/re/ORIGINAL_LOCKPICKING.md): Master halves positive DC,
  *   Expert/Master bypasses darkness penalty, Auto Skeleton Key (-15 DC) vs
  *   Crude Lockpicks (+10 DC), CatchingThief witness detection.
  * - Pick Pocket: Prowling/nighttime stealth bonuses, Master equipped-item theft,
@@ -33,7 +33,7 @@ export interface OracleLockpickContextResult {
 }
 
 /**
- * Evaluates authentic Arcanum skill14 Lockpicking modifiers (docs/ORIGINAL_LOCKPICKING.md §2 & §6).
+ * Evaluates authentic Arcanum skill14 Lockpicking modifiers (docs/re/ORIGINAL_LOCKPICKING.md §2 & §6).
  */
 export function evaluateOracleLockpickContext(input: OracleLockpickContextInput): OracleLockpickContextResult {
   let dc = Math.round(input.rawDifficulty)

@@ -19,8 +19,8 @@ AppImage removal preserving player data) have all passed.
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Desktop, local server and saves | Electron owns a loopback authority process with an isolated, sandboxed renderer (`nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`). One player and read-only observers use protocol 50. Supported state uses transactional checkpoints, currently schema 91. The GitHub-built Linux AppImage passed full import, two-session save/reload and removal on Fedora 45 and in a clean Ubuntu 24.04.5 LTS LinuxKit VM container without system Node, npm or build tools. | Physical multi-distro/GPU smoke testing, code signing, and Windows/macOS packaging follow the first alpha. [Linux alpha package](LINUX_ALPHA_PACKAGE.md) and [development notes](DEVELOPMENT.md).                                                       |
 | Maps and interactions           | Selected original maps render with recovered geometry, collision, roofs and lighting. Reviewed doors, container transfers, item identity and selected map transitions have client or authority tests.                                                                                                                                                                                                                                                                                 | Expand movement, terrain, visuals, sound and interactions beyond the Shrouded Hills route in later slices. [Travel](TRAVEL.md) and [inventory recovery](INVENTORY_RECOVERY.md).                                                                         |
-| Combat, items and AI            | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Three matched desktop runs meet the 50 ms authority tick p95 gate under the 512 MiB / 8 MiB / 8 GiB limits. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors.                                         | Expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](ORIGINAL_NPC_BODIES.md), [player combat](ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md).                                                       |
-| Story, party and progression    | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops.                                                                                                                                                                                                      | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](ORIGINAL_CAMPAIGN.md). |
+| Combat, items and AI            | Selected original NPCs have independent damage reactions and defender reads. The equipped dagger applies damage at its original strike frame. Three matched desktop runs meet the 50 ms authority tick p95 gate under the 512 MiB / 8 MiB / 8 GiB limits. Focused replays cover armor, Electrical Shield, exhaustion, death, corpse drops, loot and decay. Utility AI and behavior trees drive owned and reviewed NPC and follower behaviors.                                         | Expand weapons, spells, turn-based combat, opponent behavior and data coverage in later slices. [NPC bodies](re/ORIGINAL_NPC_BODIES.md), [player combat](re/ORIGINAL_PLAYER_COMBAT.md) and [AI](AI.md).                                                       |
+| Story, party and progression    | Desktop and headless runs verify the Charisma purchase and Sogg's recruitment and waiting state alongside the encounter and travel. Wine and Ghidra confirm the selected recruitment and Wait behavior. Character creation and more progression branches run in owned workshops.                                                                                                                                                                                                      | Implement original character creation and expand dialogue, follower and progression coverage beyond this route. [Dialogue and quests](DIALOGUE_QUESTS.md), [follower loyalty](re/ORIGINAL_FOLLOWER_LOYALTY.md) and [campaign state](re/ORIGINAL_CAMPAIGN.md). |
 | Assets, scripts and modding     | The offline AppImage importer assembles and verifies both alpha regions, route scripts and sector audio from the pinned installation and the reviewed campaign inputs on both Fedora 45 and clean Ubuntu 24.04.5 LTS (offline, zero system Node/npm). The documented local corpus has 2,399 SCR files converted to editable TS7 and 709 indexed DLGs. ScriptEngine runs a verified subset of original operations.                                                                     | Full dialogue expressions, opcode behavior and external authoring are later work. [Alpha source import](ALPHA_SOURCE_IMPORT.md), [data pipeline](formats/DATA_PIPELINE.md) and [scripting](SCRIPTING.md).                                               |
 
 ## Current responsiveness baseline
@@ -177,7 +177,7 @@ The shared format reader derives the signed slot and generation directly from
 the handle's two DWORDs. It validates the record shape and checks the current
 pool header on each lookup. The format suite compares extraction with an
 independent signed 64-bit implementation across word and generation boundaries.
-[Original object pool](ORIGINAL_OBJECT_POOL.md)
+[Original object pool](re/ORIGINAL_OBJECT_POOL.md)
 
 | Unprofiled paced round trip  | Preparation median | Tile commit median | Authority tick p95 |
 | ---------------------------- | -----------------: | -----------------: | -----------------: |
@@ -313,7 +313,7 @@ receiving pool's current slot and generation on every lookup. External
 records and handles passed through an overridden freeze use the full
 own-DWORD reader. Focused tests cover foreign pool bounds, a released slot
 reused with a new generation, malformed records and the freeze receiver.
-[Original object pool](ORIGINAL_OBJECT_POOL.md)
+[Original object pool](re/ORIGINAL_OBJECT_POOL.md)
 
 | Unprofiled checkout benchmark | Tile commit median | Authority tick p95 |
 | ----------------------------- | -----------------: | -----------------: |
@@ -1347,7 +1347,7 @@ exclude the fixture's between-frame garbage collection. This single run
 establishes a performance blocker even on the short route. Use a fresh profile
 to locate the current cost, starting with the reference and ground planning
 reviews identified by earlier profiles. Native renderer cadence and packaged
-performance remain open. [Replay harness](../@openarcanum/agate/tests/authority-recovered-dagger-walk-client.test.cts) and [previous profiles](ORIGINAL_COMBAT_PERFORMANCE.md).
+performance remain open. [Replay harness](../@openarcanum/agate/tests/authority-recovered-dagger-walk-client.test.cts) and [previous profiles](re/ORIGINAL_COMBAT_PERFORMANCE.md).
 
 ## Proposed first alpha
 
@@ -1401,7 +1401,7 @@ separate smoke test for the packaged application. [Development roadmap](FEATURE_
       48.8–50.0 ms, native Walk ticks p95 47.0–49.1 ms, active ticks `<= 50 ms`
       95.0–95.2%, command ack p50 123–144 ms under 233 ms Xvfb software rendering;
       receipts at `local-data/test-results/2026-12-09-walk-gate-run{1,2,3}/desktop.json`
-      and `headless.json`). [Performance audit](ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#closing-the-50-ms-walk-p95-authority-gate-three-matched-desktop-runs-2026-12-09)
+      and `headless.json`). [Performance audit](re/ORIGINAL_SECTOR_PERFORMANCE_AUDIT.md#closing-the-50-ms-walk-p95-authority-gate-three-matched-desktop-runs-2026-12-09)
 
 ## Alpha route verification history
 
@@ -1455,7 +1455,7 @@ in the duration table at `0x5B5088`, which schedules two game hours of waiting
 for an untrained player.
 All six fields of the 22 compared dialogue rows agree between the alpha ZIP
 and the original DAT. Other dialogue rows differ between those versions.
-[Dialogue and party evidence](ORIGINAL_DIALOGUE_AND_PARTY.md#mutable-party-ledger)
+[Dialogue and party evidence](re/ORIGINAL_DIALOGUE_AND_PARTY.md#mutable-party-ledger)
 
 Local executable receipt
 `local-data/test-results/2026-12-05-alpha-party/ghidra/executable-proof.json`.

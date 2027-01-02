@@ -17,7 +17,7 @@ Hover the scenery at **[4,6]**, then open **Townmap** to see the authored
 including private note text, source-position projection and the quest-note
 Interface icon. Repeated hovers keep one note. Save before hovering and load
 that checkpoint to remove it again. The map and all eight note icons are owned
-fixtures; see [the source-backed note profile](../../docs/ORIGINAL_TOWNMAP_NOTES.md).
+fixtures; see [the source-backed note profile](../../docs/re/ORIGINAL_TOWNMAP_NOTES.md).
 
 The generic items display as **Workshop token**, **Workshop keepsake** and
 **Workshop pebble**. Their owned prototypes supply `Base.descIndex` values
@@ -32,7 +32,7 @@ for the system-table boundary and fallback rules. Container and actor rows
 remain private; the pebble is publicly named only while visible on the floor.
 
 Hover the box at `(6, 4)` to open its private
-[selected-detail panel](../../docs/ORIGINAL_SELECTED_DETAILS.md). The normal
+[selected-detail panel](../../docs/re/ORIGINAL_SELECTED_DETAILS.md). The normal
 generator supplies whole owned intgame and Interface MES files, twelve authored
 ART icons and matching indexed PNGs through the optional paired detail rules.
 The box's current fields are `points: 100`, `adjustment: 0`, `damage: 20`, so the
@@ -44,7 +44,7 @@ services remain unavailable rather than receiving guessed values. These details
 are owner-only, clear off-pointer and do not alter the object's world artwork.
 The native hover witness verifies the decoded visible icon, status/HP text,
 off-pointer clearing, observer privacy and unchanged scene/object/sprite/texture
-identities. See its [verification scope](../../docs/ORIGINAL_SELECTED_DETAILS.md#verification),
+identities. See its [verification scope](../../docs/re/ORIGINAL_SELECTED_DETAILS.md#verification),
 including the interrupted parent supervisor. The complete native selected UI,
 Item/Critter details and requirement/AP preview remain unfinished.
 

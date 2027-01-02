@@ -83,7 +83,7 @@ Remove28 destruction, explicit refusal of destroyed direct insertion, and late
 world-commit rollback followed by a successful retry. Hook traces check that
 survivor Remove28 and pile Destroy2 precede the outer item's Remove28/Insert21.
 Those eight cases retain their owned integration scope. The subsequent
-[ordinary-item delivery](ORIGINAL_ORDINARY_ITEMS.md#verification) passes an
+[ordinary-item delivery](re/ORIGINAL_ORDINARY_ITEMS.md#verification) passes an
 actual Source Food10077/Gold scenario with pile-held, ground and PC-held
 checkpoint files restored in the same and three fresh servers, followed by
 continued transfers and Walk. Its sole setup is a genuine host item birth;

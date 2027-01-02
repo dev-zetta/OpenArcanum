@@ -1,6 +1,6 @@
 # Authoritative NPC AI
 
-The [Native equipment and flee path](ORIGINAL_NATIVE_EQUIPMENT.md#flee-request-centered-path-and-first-movement)
+The [Native equipment and flee path](re/ORIGINAL_NATIVE_EQUIPMENT.md#flee-request-centered-path-and-first-movement)
 now commits an immediate reaction during William Radcliffe's melee release: the archer
 clears its equipment dirty bits, changes mode/artwork, registers original goal
 25, plans through goal 52 and starts actual ART-driven movement in goal 5.
@@ -74,7 +74,7 @@ The selected original-data pickup scenario passes through normal server
 movement, insertion, Standing and equipment maintenance. Manager-owned
 [immutable entity membership](AUTHORITY_ENTITY_REGISTRY.md), adjacent Reference
 validation and synchronous identity reuse are implemented. The last accepted
-[original-data performance check](ORIGINAL_NPC_PICKUP_INSERTION.md#synchronous-route-identity-reuse)
+[original-data performance check](re/ORIGINAL_NPC_PICKUP_INSERTION.md#synchronous-route-identity-reuse)
 reduces twelve normal frames accepting 600 milliseconds of input from a fresh
 172.490-second baseline to 153.450 seconds, an 11.04% reduction. Agenda work
 falls from 106.037 to 88.590 seconds. Every Source, property, membership and
@@ -83,7 +83,7 @@ PC/drop setup; responsive gameplay, unseeded and normal-from-boot coverage
 remain unfinished. This status is separate from the authored Utility/BT
 workshop behavior below.
 
-The [operation-local equipment projection](ORIGINAL_NPC_EQUIPMENT.md#operation-local-selection-projection)
+The [operation-local equipment projection](re/ORIGINAL_NPC_EQUIPMENT.md#operation-local-selection-projection)
 is now a default-off experiment. Runtime 544 retains the fully validated legacy
 selector unless `OPENARCANUM_EXPERIMENTAL_NPC_EQUIPMENT_PROJECTION=1` is captured
 when the server module loads; a live world cannot toggle it. The measured
@@ -104,7 +104,7 @@ H6/restored H6, resumed postrender8 and Standing, no application errors and clea
 shutdown. These build/native results make no performance, from-boot or Wine
 parity claim.
 
-Runtime 547 adds [fully detached merchant Source document copies](ORIGINAL_NPC_EQUIPMENT.md#detached-merchant-source-document-copies-at-runtime-547)
+Runtime 547 adds [fully detached merchant Source document copies](re/ORIGINAL_NPC_EQUIPMENT.md#detached-merchant-source-document-copies-at-runtime-547)
 from private immutable templates, while retaining both validation passes and all
 current Source/provider checks. All 36 Host cases, current engine/test types and
 the genuine default Source8152 equipment/late-rollback/retry check pass. Its
@@ -140,13 +140,13 @@ independent clocks, retained kit identity and consumed effects together. Actual
 Source checks cover retained and fresh worlds, including last-charge destruction;
 the native Electron check verifies the retained active action through the UI.
 
-A separate [native event10 NPC kernel/world adapter](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
+A separate [native event10 NPC kernel/world adapter](re/ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
 now implements the reviewed peaceful generated-Gaylin branch, with shared draft
 RNG, native recurring deadlines and retained snapshot v2. It does not replace
 Sogg FOLLOW or the authored Utility/BT policies described here. Strict source and
 world guards fault on unsupported physical behavior. Actual-source headless
 checks pass natural birth, distant recurrence, pause and retained restoration;
-the earlier near-route receipt is partial. [Verification scope](ORIGINAL_GENERATORS.md#current-verification-scope)
+the earlier near-route receipt is partial. [Verification scope](re/ORIGINAL_GENERATORS.md#current-verification-scope)
 separates the passed bounded native run from deferred interior visibility.
 Only a kernel-classified distant callback with no Heartbeat and unchanged flags
 is scheduling-only: its deadline/count still save, but unrelated dialogue stays
@@ -226,7 +226,7 @@ Original-data replay verifies both the replacement and native damage45 startup
 through apply/undo/retry and public save/load. The active effect is restored
 against its actual NPC owner. Full retaliation still needs the defender's
 body/weapon writers and later lifecycle paths. See
-[the checkpoint evidence and limits](ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md#defender-attack-replacement-and-active-damage-restoration).
+[the checkpoint evidence and limits](re/ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md#defender-attack-replacement-and-active-damage-restoration).
 
 ## Apprentice training: implementation and pending Source acceptance
 
@@ -293,7 +293,7 @@ post-run integrity check. This is partial original-data behavior evidence,
 not a full test pass or acceptable interactive performance. The next work is
 reducing repeated world checks in native route queries before repeating the
 remaining lifecycle checks. The coordinated
-[v9 movement repair](ORIGINAL_PLAYER_MOVEMENT.md#state-and-transactions)
+[v9 movement repair](re/ORIGINAL_PLAYER_MOVEMENT.md#state-and-transactions)
 preserves the actual native offsets rather than altering the animation clips.
 
 Native Route reads now group the verified allocation, lease and pose prefix,
@@ -374,14 +374,14 @@ These results establish no native GUI or interactive-performance acceptance.
 
 ## Original Sogg follower slice
 
-The private [original social module](ORIGINAL_SOCIAL.md) connects source SCR
+The private [original social module](re/ORIGINAL_SOCIAL.md) connects source SCR
 1644, override2102 and original DLG replies to admission and AI. CH8 refuses;
 a normal Character Point purchase to CH9 enables the source `JO` reply.
 The retained NPC uses the explicit `original-follow-v1` policy. Wait, Unwait,
 dismissal and rejoining stage membership and AI changes in one script transaction.
 Direct companion orders cannot bypass it.
 
-[Original follower movement and orders](ORIGINAL_FOLLOWERS.md) documents
+[Original follower movement and orders](re/ORIGINAL_FOLLOWERS.md) documents
 Follow acquisition4/7, captured Near2/5, explicit Spread Out/Stay Close scheduling,
 typed original edge traversal and native ART frame/offset motion. Source Walk
 and Run use recovered clip deltas and reviewed ordinary speed cadence. The
@@ -512,7 +512,7 @@ AI consumes the same logical game clock as
 no offline catch-up. The profile's 4,000 game ms tile duration is therefore
 nominally 500 real ms; its 8,000 game ms waypoint wait is nominally one real
 second. The player movement clock remains a separate development rule. The
-optional [source module calendar](ORIGINAL_GENERATORS.md#saved-module-calendar)
+optional [source module calendar](re/ORIGINAL_GENERATORS.md#saved-module-calendar)
 now follows this same saved game clock; the authored AI profile does not thereby
 gain original speeds, fatigue costs, sleep agendas or rest.
 
@@ -1017,7 +1017,7 @@ verification. A separate controlled disappearing-threat replay now exercises
 the failed-path facing/stop callbacks and mode-2 reset. Numeric
 tests cover the new flee-stop and selected-slot interruption operations. This
 path is separate from the owned Utility/BT combat profile. See
-[Native equipment and current limits](ORIGINAL_NATIVE_EQUIPMENT.md).
+[Native equipment and current limits](re/ORIGINAL_NATIVE_EQUIPMENT.md).
 
 A real melee hit can now interrupt the Native recipient's active run and
 replace it with the original flee goal. Cleanup retains the attacker's selected
@@ -1057,7 +1057,7 @@ shared flag change, with rollback and public save/load checks. The script's
 original campaign attachment is unchanged. This implements the decision layer;
 Native opening animation, doorway crossing and speculative path searches with
 bound Unlock hooks remain incomplete. See the
-[Native door permission evidence and limits](ORIGINAL_NATIVE_EQUIPMENT.md#native-door-permission-and-unlock-scripts).
+[Native door permission evidence and limits](re/ORIGINAL_NATIVE_EQUIPMENT.md#native-door-permission-and-unlock-scripts).
 
 The moving Native NPC can now push original opening goal11 and obey its
 compiled Unlock veto, including the ignored-result feedback check, then clean
@@ -1066,7 +1066,7 @@ continuation verify that behavior at the real door. The numeric interpreter
 also models the opening/closing/automatic-close tables and their frame/flag
 primitives. Portal-owned authoritative animation state and client replication
 are still required before this becomes animated doorway traversal. See
-[opening decisions and animation primitives](ORIGINAL_NATIVE_EQUIPMENT.md#native-opening-decisions-and-animation-primitives).
+[opening decisions and animation primitives](re/ORIGINAL_NATIVE_EQUIPMENT.md#native-opening-decisions-and-animation-primitives).
 
 ### Completed Native Door use and movement cost — 7 November 2026
 
@@ -1078,7 +1078,7 @@ checkpoint roundtrips preserve nineteen state views across six fresh Worlds.
 The real player movement handler first clears an authored spawn blocker; no
 NPC waypoint or saved-pose edit is used. Admission is still a trusted engine
 request, with ordinary player/hybrid-AI admission and crowd yielding unfinished.
-See [current Door behavior and limits](ORIGINAL_PORTAL_ACTIONS.md#server-npc-approach-and-completed-door-use-2026-11-07-rules97).
+See [current Door behavior and limits](re/ORIGINAL_PORTAL_ACTIONS.md#server-npc-approach-and-completed-door-use-2026-11-07-rules97).
 
 A fixed eight-frame movement segment from that genuine saved task took
 **19,318 ms** in the unprofiled baseline. Loading, checkpoint operations and
@@ -1193,7 +1193,7 @@ world reviews investigated above. No additional performance improvement or
 interactive acceptance is claimed. Container/window script toggles, ordinary
 player and hybrid-AI Use admission, active Portal-animation interference and
 rendering checks remain unfinished. See
-[the operation and evidence](ORIGINAL_PORTAL_ACTIONS.md#immediate-scripted-door-toggles-2026-11-07-rules98).
+[the operation and evidence](re/ORIGINAL_PORTAL_ACTIONS.md#immediate-scripted-door-toggles-2026-11-07-rules98).
 
 ### Queued scripted item-use machinery — 7 November 2026
 
@@ -1203,4 +1203,4 @@ adjustment. It is separate from Portal Use38 and item-spell casting. The Source
 Server still refuses targeted item use, and Native checkpoints explicitly keep
 goal40 outside Source admission. The next stage needs genuine registration,
 skill effects and saved current lock/jam state with its original timers. See
-[the primary findings and open integration](ORIGINAL_ITEM_USE.md).
+[the primary findings and open integration](re/ORIGINAL_ITEM_USE.md).

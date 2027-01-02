@@ -19,7 +19,7 @@ crossing remains a separate gate. Daily publication now uses a saved, operand-fr
 scheduling, story history and source-derived generic editions. Equal deadlines
 run newest first, matching the original list insertion. Current versions are
 World75/campaign2/protocol40/rules146. See
-[newspaper behavior and scope](ORIGINAL_NEWSPAPERS.md).
+[newspaper behavior and scope](re/ORIGINAL_NEWSPAPERS.md).
 
 The enrolled Source NPC owner now supports direct SCR68 destruction independently
 of HP and corpse placement. Real original1338 invocation, partially advanced turn
@@ -30,8 +30,8 @@ migration. The full supported1330 invitation →1329 completion →1338 departur
 now passes after genuine native walking, including removal during movement,
 owner/observer delivery and exact fresh-server restoration. Wider cleanup
 branches remain runtime gates. See
-[automatic departure](ORIGINAL_ACTOR_SCRIPTING.md#automatic-agent-departure-after-original-dialogue-2026-11-13) and
-[lifetime scope](ORIGINAL_ACTOR_SCRIPTING.md#direct-living-npc-destruction-2026-11-13).
+[automatic departure](re/ORIGINAL_ACTOR_SCRIPTING.md#automatic-agent-departure-after-original-dialogue-2026-11-13) and
+[lifetime scope](re/ORIGINAL_ACTOR_SCRIPTING.md#direct-living-npc-destruction-2026-11-13).
 
 Original action90 now has the readable `ctx.game.scrollDistance()` API. Ghidra
 and executable-byte checks establish `trunc(effective Perception / 2) + 3` for the
@@ -41,7 +41,7 @@ has eight named continuations and now runs near the player after original1330's
 invitation and original1329's completion. Fresh restoration preserves all50 saved
 sections and resumes its idle heartbeat. This historical near-player witness used rules142/protocol39. Direct distant
 invocation and the complete automatic departure route are now verified above. See
-[native distance and departure scope](ORIGINAL_ACTOR_SCRIPTING.md#original1338-near-player-heartbeat-and-native-scroll-distance-2026-11-13).
+[native distance and departure scope](re/ORIGINAL_ACTOR_SCRIPTING.md#original1338-near-player-heartbeat-and-native-scroll-distance-2026-11-13).
 
 Original1330's editable loop now runs on the real Source heartbeat clock. After
 genuine native walking it opens William's original1329 dialogue privately,
@@ -52,7 +52,7 @@ sealed authority registries independently of optional actor metadata. This
 invitation slice originated at rules140. The current pinned private profile also
 executes1338 near the player and removes the agent automatically after walking
 away, as verified above. Broader campaign enablement remains pending. See
-[heartbeat scope](ORIGINAL_ACTOR_SCRIPTING.md#original1330-heartbeat-invitation-and-conversation-completion-2026-11-13).
+[heartbeat scope](re/ORIGINAL_ACTOR_SCRIPTING.md#original1330-heartbeat-invitation-and-conversation-completion-2026-11-13).
 
 Supported native source pages now survive production frames in the real client
 conversation adapter. A fresh reply re-renders the offered source page against
@@ -62,7 +62,7 @@ identity or interaction barriers still expire the capability. A real idle timer
 also invokes original1329 and delivers its private page through the production
 clock. The original frame-lifetime witness used earlier rules138; current
 protocol40/rules146 retain this behavior. The original1330 invitation is covered above.
-See [frame lifetime and verification scope](ORIGINAL_ACTOR_SCRIPTING.md#source-dialogue-across-production-frames-2026-11-13).
+See [frame lifetime and verification scope](re/ORIGINAL_ACTOR_SCRIPTING.md#source-dialogue-across-production-frames-2026-11-13).
 
 Normal native Talk now runs Dialog9 before the supported native lifecycle and
 binds the actual requesting socket, including a second connected owner. It
@@ -70,7 +70,7 @@ returns one private ACK page and retains Talk range checks. A genuine native
 walk from the starting position to William, exact checkpoint restores, real
 Use/Talk, four production frames, stale-reply rejection, fresh reply13 and close
 pass with no application diagnostics or observer text. Rules139 rejects older
-saves without migration. See [normal Talk and verification scope](ORIGINAL_ACTOR_SCRIPTING.md#normal-native-talk-after-genuine-source-walking-2026-11-13).
+saves without migration. See [normal Talk and verification scope](re/ORIGINAL_ACTOR_SCRIPTING.md#normal-native-talk-after-genuine-source-walking-2026-11-13).
 
 The supported native script-origin opening now joins admission, reaction,
 hostility, actor preparation, application lifetime and queued speaker facing in
@@ -82,38 +82,38 @@ unvoiced-page policy; voiced lines and native hostility refusal still fault
 until their presentation is implemented. This earlier rules137 slice now has
 the frame-lifetime and normal Talk integration above; no save migration is provided.
 Original1330's later cleanup remains pending. See
-[initial session scope](ORIGINAL_ACTOR_SCRIPTING.md#native-scripted-dialogue-sessions-2026-11-13).
+[initial session scope](re/ORIGINAL_ACTOR_SCRIPTING.md#native-scripted-dialogue-sessions-2026-11-13).
 
 Dialogue `HA` conditions now use effective Haggle9. Original racial reaction
 content can be loaded privately, and current Aloof NPCs correctly skip Beauty
 and racial adjustments. William's complete1329 dialogue and exact starting
 profile pass a Source-world content/reaction witness. The bounded script-origin
 opening is now connected as described above;1330 invitation is verified above. See
-[scope](ORIGINAL_ACTOR_SCRIPTING.md#william-dialogue-content-and-reaction-2026-11-13).
+[scope](re/ORIGINAL_ACTOR_SCRIPTING.md#william-dialogue-content-and-reaction-2026-11-13).
 
 The native dialogue hostility decision now preserves WillKos22, KOS, reaction,
 alignment and fighting-target branch order. The real event22 script uses the
 same transaction and current staged attachment. Its Source binding and restored
 active approach have separate tests. William's normal close-range opening now
 passes; broader hostility branches and refusal presentation remain pending. See
-[scope](ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-hostility-decision-2026-11-13).
+[scope](re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-hostility-decision-2026-11-13).
 
 William's native speech-facing prelude now uses his actual rotation owner:
 death/header8 checks, priority3 interruption and queued turn53. Repeated speech
 preserves its active turn. Real Source undo/failure, paused state, active and
 completed fresh restoration and production-clock rotation pass separately from
 conversation opening. See
-[scope](ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-speaker-facing-2026-11-13).
+[scope](re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-speaker-facing-2026-11-13).
 
 Captured native raw-planning lookups now avoid temporary argument arrays.
 Repeated real-frame comparisons preserve all50 checkpoint sections and reduce
 CPU in this replay, while retaining every ownership check and memory cap.
-See [measurements and commands](ORIGINAL_ACTOR_SCRIPTING.md#source-frame-lookup-allocations-2026-11-13).
+See [measurements and commands](re/ORIGINAL_ACTOR_SCRIPTING.md#source-frame-lookup-allocations-2026-11-13).
 
 Original condition26 now exposes `ctx.game.isInDialogue(target)` and retains
 `ctx.game.conditions.objIsInDialog(target)`. NPC reaction slot0 and the selected
 player's application/session flag remain distinct, transaction-aware reads.
-See [dialogue state and current scope](ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13).
+See [dialogue state and current scope](re/ORIGINAL_ACTOR_SCRIPTING.md#dialogue-state-2026-11-13).
 
 An original action4 can now enter the dialogue transaction without a Talk
 command when a trusted host supplies its actual private presentation owner.
@@ -128,18 +128,18 @@ loaded NPCs through server-owned interest regions and genuine current field
 owners, and an allowed decision can commit the actual PC combat exit atomically.
 Full opening, including application/DLG handoff and follower mode
 changes, remains unfinished; the automatic heartbeat stays disabled.
-See [native admission and current scope](ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-admission-2026-11-13).
-See [authoritative vicinity](ORIGINAL_ACTOR_SCRIPTING.md#authoritative-dialogue-vicinity-2026-11-13)
+See [native admission and current scope](re/ORIGINAL_ACTOR_SCRIPTING.md#native-dialogue-admission-2026-11-13).
+See [authoritative vicinity](re/ORIGINAL_ACTOR_SCRIPTING.md#authoritative-dialogue-vicinity-2026-11-13)
 for the distinction between numeric coverage and current Source execution.
 
 Original action71 now exposes `ctx.game.distanceBetween(left, right)` alongside
 `ctx.game.actions.distanceBetween(left, right, destination)`. Both read current
 world poses and retain native unsigned tile arithmetic with signed DWORD output.
-See [distance semantics and verified scope](ORIGINAL_ACTOR_SCRIPTING.md#script-distance-2026-11-13).
+See [distance semantics and verified scope](re/ORIGINAL_ACTOR_SCRIPTING.md#script-distance-2026-11-13).
 
 Original action87 now stages private PCM loop/ambient scheme requests through
 the authoritative transaction. The client uses the server campaign hour and a
-world-scoped WebAudio session. See [sound schemes](ORIGINAL_SOUND_SCHEMES.md)
+world-scoped WebAudio session. See [sound schemes](re/ORIGINAL_SOUND_SCHEMES.md)
 for the supported content profile, importer and remaining scope.
 
 Original action74 has a readable `game.runTo(target, [x, y])` boundary. It
@@ -147,7 +147,7 @@ delegates to an authoritative queued-movement service in the current script
 transaction; raw `actions.actionRunTo(target, first, second)` preserves the
 original signed scalar operands and evaluation order. Missing services and
 asynchronous or invalid host results fault atomically. Default game worlds do
-not yet install this service. See [queued NPC movement](ORIGINAL_NPC_QUEUED_MOVEMENT.md)
+not yet install this service. See [queued NPC movement](re/ORIGINAL_NPC_QUEUED_MOVEMENT.md)
 for the narrower Source integration and verification status.
 
 `AuthorityScripts.load` forwards an explicitly supplied queued-movement host.
@@ -202,9 +202,9 @@ compile counts do not retroactively certify this new runtime path.
 Converter4 adds lazy returned `game.loopFor`, `game.loopEnd` and
 `game.loopBreak` flow with editable scanner metadata. Native dialogue gifts,
 money, source-ID XP and a saved canonical Fate bank now share the authoritative
-draft. See [campaign scripting foundations](ORIGINAL_CAMPAIGN_SCRIPTING.md)
+draft. See [campaign scripting foundations](re/ORIGINAL_CAMPAIGN_SCRIPTING.md)
 for the APIs, migration rules and remaining Lukan encounter work.
-See [original actor scripting](ORIGINAL_ACTOR_SCRIPTING.md) for opt-in reputation,
+See [original actor scripting](re/ORIGINAL_ACTOR_SCRIPTING.md) for opt-in reputation,
 standpoint and nearby-actor services, their native operand semantics and limits.
 The same document covers explicit source NPC health/fatigue profiles and pending
 conversation-slot reads used by the departure work. Its experimental NPC motor
@@ -254,7 +254,7 @@ in the current transaction. The optional Source PC expertise adapter now stages
 the eight original technical-manual effects, held Generic Read and private
 expertise values, with saved ordered state in World77. Other effect families
 and NPC manuals remain unsupported. Missing capabilities fault.
-See [native effects and manuals](ORIGINAL_EFFECT_MUTATION.md)
+See [native effects and manuals](re/ORIGINAL_EFFECT_MUTATION.md)
 for ordering, original expertise IDs, recovered attachments and acceptance scope.
 
 `game.callAttachedScript(target,point,entryLine,triggerer)` implements SCR81
@@ -382,7 +382,7 @@ remain visible calls and fail with script/row/operation diagnostics.
 | `ctx.data`                                              | Saved custom state for the server script definition; session-local custom state for a client definition. |
 | `ctx.triggerer`, `.attachee`, `.extra`, `.playerObject` | Immutable object identity views. Mutations use the game APIs.                                            |
 
-The attachment row describes object slots. Original [tile scripts](ORIGINAL_TILE_SCRIPTS.md)
+The attachment row describes object slots. Original [tile scripts](re/ORIGINAL_TILE_SCRIPTS.md)
 receive a copied header and fresh attachment data. Their flags, counters,
 replacement/removal and custom attachment data are invocation-local; shared,
 player and script-definition data still use the normal transaction. Re-entering
@@ -391,7 +391,7 @@ the tile starts from its original SEC header. The trusted host uses
 to inspect the frozen final header and stage the native modification marker.
 This entry point is absent from editable scripts' game API and client commands.
 
-Original [sector scripts](ORIGINAL_SECTOR_SCRIPTS.md) also use a copied header,
+Original [sector scripts](re/ORIGINAL_SECTOR_SCRIPTS.md) also use a copied header,
 but their host persists the final flags, counters and script identity. Re-entry
 starts from that current header; removal or replacement survives a checkpoint.
 Custom attachment data remains fresh on each sector invocation. Use shared,
@@ -399,7 +399,7 @@ player or script-definition data for additional persistent state. The sector
 Use callback follows tile Use on controlled-PC sector crossings.
 
 The same coordinator then invokes direct followers' current physical
-[NewSector27 attachments](ORIGINAL_FOLLOWER_SECTOR_SCRIPTS.md), with the PC as
+[NewSector27 attachments](re/ORIGINAL_FOLLOWER_SECTOR_SCRIPTS.md), with the PC as
 triggerer and follower as attachee. These object slots retain normal attachment
 state and receive fresh invocation locals. The follower list is captured after
 sector Use; each callback commits before the next. `SkipDefault` does not stop
@@ -610,7 +610,7 @@ This API supplies atomic execution machinery, not a party/reaction service.
 An integration that stages membership and then invokes SCR must also provide
 party reads from that pending ledger; the ordinary host's committed-party reads
 cannot stand in for it. Source DLG evaluation and live conversation integration
-are tracked in [dialogue and party coverage](ORIGINAL_DIALOGUE_AND_PARTY.md).
+are tracked in [dialogue and party coverage](re/ORIGINAL_DIALOGUE_AND_PARTY.md).
 
 ## Source PC Resting host event
 
@@ -768,7 +768,7 @@ The opt-in server API now stages original Dialog requests with separate SCR
 source and DLG entry identities, and supports immediate-leader and jilted
 queries through an authoritative party service. Runtime sessions and readable
 DLG conversion remain in progress. See
-[original dialogue and party foundations](ORIGINAL_DIALOGUE_AND_PARTY.md).
+[original dialogue and party foundations](re/ORIGINAL_DIALOGUE_AND_PARTY.md).
 
 ## Original campaign capability
 
@@ -777,7 +777,7 @@ through `ctx.game`. Reads and writes share the current transaction with dialogue
 quest XP, progression and RNG. `questState(null, id)` reads module state;
 character operations require registered PCs. Original story operations42/43 are
 connected. Other campaign opcodes remain unsupported until their complete
-semantics are verified. See [original campaign state](ORIGINAL_CAMPAIGN.md) for
+semantics are verified. See [original campaign state](re/ORIGINAL_CAMPAIGN.md) for
 source admission, saved state, examples and the remaining gameplay boundaries.
 
 ## Original life-state predicates
@@ -824,7 +824,7 @@ copies of all 2,399 retail modules. It verifies immediate opening/closing,
 sequential toggles, late-fault rollback, a retained NPC Use task and three exact
 nineteen-view public checkpoint roundtrips. This is headless server evidence;
 it does not establish rendered or normal player-input acceptance. See
-[original Portal details](ORIGINAL_PORTAL_ACTIONS.md#immediate-scripted-door-toggles-2026-11-07-rules98).
+[original Portal details](re/ORIGINAL_PORTAL_ACTIONS.md#immediate-scripted-door-toggles-2026-11-07-rules98).
 
 ## Queued item-use contract (SCR79, Rules99)
 
@@ -838,7 +838,7 @@ The numeric goal40 request, MoveNear continuation and item-use callback are
 implemented. The Source Server deliberately has no targeted item-use host yet,
 and its checkpoints reject goal40 until a genuine Source owner exists. This
 contract does not make lockpicking or arbitrary item use playable. See
-[the recovered behavior and remaining integration](ORIGINAL_ITEM_USE.md).
+[the recovered behavior and remaining integration](re/ORIGINAL_ITEM_USE.md).
 
 ### Saved Lock21 events and Source world flags (Rules100)
 
@@ -850,7 +850,7 @@ cycles retain duplicate timers; every expiry relocks, clears jam and closes.
 The selected Source Native world now supplies a separate genuine lock owner,
 joined to live References, ScriptEngine, Calendar and current Door artwork.
 Worlds without those owners still refuse Lock21. See
-[object lock ownership and verification](ORIGINAL_OBJECT_LOCKS.md).
+[object lock ownership and verification](re/ORIGINAL_OBJECT_LOCKS.md).
 
 The server now captures [genuine initial lock fields](SOURCE_OBJECT_LOCK_FIELDS.md)
 from the admitted MOB/SEC records and canonical PROs after fixed-allocation
@@ -874,7 +874,7 @@ verified. This projection does not borrow NPC Native ownership or start a task.
 Source goal40 registration, reached world-effect services and normal item
 targeting are still subsequent integrations. Their existing refusals remain;
 there is no new public script action or save-layout change from these helpers.
-See [original lockpicking rules and verification](ORIGINAL_LOCKPICKING.md).
+See [original lockpicking rules and verification](re/ORIGINAL_LOCKPICKING.md).
 
 ### Native concealment and dialogue integration
 
@@ -883,7 +883,7 @@ ART, flag and follower ordering. Its host still needs genuine Source owners befo
 the dialogue opener can use it. The verified planning-allocation improvement keeps
 all50 saved sections identical across repeated production-frame comparisons; it
 does not establish real-time performance. See
-[native transition scope and verification](ORIGINAL_ACTOR_SCRIPTING.md#concealment-transitions-and-source-frame-cost-2026-11-13).
+[native transition scope and verification](re/ORIGINAL_ACTOR_SCRIPTING.md#concealment-transitions-and-source-frame-cost-2026-11-13).
 
 The native actor-preparation sequence now joins actual Source interruption,
 queued facing and current concealment reads in one transaction. Admission/combat
@@ -891,4 +891,4 @@ exit composition, undo, late failure and fresh active/completed restoration are
 verified. It grants no page/session permission, and reached concealment effects
 still require their Source writers. The normal DLG/application opening coordinator
 remains unfinished. See
-[joined Source preparation](ORIGINAL_ACTOR_SCRIPTING.md#joined-source-dialogue-actor-preparation-2026-11-13).
+[joined Source preparation](re/ORIGINAL_ACTOR_SCRIPTING.md#joined-source-dialogue-actor-preparation-2026-11-13).

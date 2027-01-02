@@ -13,14 +13,14 @@ Current compatibility is protocol11, checkpoint31 and rules suffix
 buys the retained wine for24 and sells that same object for5, leaving PC381,
 merchant1162 and27 stock items. Independent source arithmetic, exact identity,
 privacy, rewind and separate-process fresh restore pass. See
-[selling and its verification boundaries](ORIGINAL_MERCHANT_SALE.md).
+[selling and its verification boundaries](re/ORIGINAL_MERCHANT_SALE.md).
 The preceding merchant-sale baseline passed 2,897 Node tests, strict TS7/production builds, 130 rendered
 cases / 1,149 assertions and the native inventory workshop, with no recorded
 application errors or failed requests and stopped child hosts. All 13,284
 non-Markdown source/fixture hashes and the original closure remain unchanged;
 see the [combined receipt](DEVELOPMENT.md#original-merchant-selling).
 
-The newer [ordinary shop-entry witness](ORIGINAL_SHOP_ENTRY.md) passes original
+The newer [ordinary shop-entry witness](re/ORIGINAL_SHOP_ENTRY.md) passes original
 door Use, indoor movement, automatic roof uncovering, visible Gaylin,
 Talk/Barter, buying/selling and ordinary UI Save/Load through the real
 Electron/TCP client. It adds normal near AI callbacks, private observer checks
@@ -55,7 +55,7 @@ The PC-seller branch adds source-ordered raw-worth/destroyed-ART gates,
 Expert Haggle and buyer-list eligibility, final Fence/Stolen checks, retail
 reduction, Haggle and item-HP arithmetic. Positive native quotes are distinct
 from cash-clamped offers of0. Its formula and empty-slot17 admission are
-documented in [original merchant selling](ORIGINAL_MERCHANT_SALE.md).
+documented in [original merchant selling](re/ORIGINAL_MERCHANT_SALE.md).
 
 `server/trade/OriginalBarterRules.ts` implements the original NPC-sells/PC-buys
 branch: identification and effective worth, packed Haggle points/training,
@@ -170,7 +170,7 @@ and commits no candidate. Safe page recovery requires a fresh authoritative
 `merchantUnchanged:true` rejection; uncertain submissions discard private
 stock/prices/balances and never retry automatically. A postcommit snapshot
 failure retires the new lease and reports `PURCHASE_COMMITTED` without undoing
-delivery or payment. See [merchant integration](ORIGINAL_MERCHANT_OPEN.md) for
+delivery or payment. See [merchant integration](re/ORIGINAL_MERCHANT_OPEN.md) for
 the exact command and client lifecycle.
 
 `OriginalTradeReaction` uses the captured paid amount minus fresh worth. Candidate
@@ -247,7 +247,7 @@ RNG can rewind. A stale reference in that group leaves the committed state intac
 
 ## Source merchant inventory binding
 
-The [recipe parser and stock-refresh integration](ORIGINAL_STOCK_REFRESH.md)
+The [recipe parser and stock-refresh integration](re/ORIGINAL_STOCK_REFRESH.md)
 preserves native ordered entries, scheduling, due gates and lifecycle order.
 Reviewed item/Gold births, restoration, native drops and the explicit
 server-owned interest/vicinity policy support the admitted source5 stock.
@@ -281,7 +281,7 @@ to ground or a junk pile faults until those event policies exist.
 
 ## Runtime work still required
 
-- Extend the [bounded generator/native AI integration](ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
+- Extend the [bounded generator/native AI integration](re/ORIGINAL_GENERATORS.md#bounded-native-npc-ai)
   beyond the passed birth, restoration and selected ordinary shop-entry checks.
   A complete route from the original spawn and broader physical AI remain
   unfinished. Unsupported native branches still fault explicitly; the generated
@@ -302,7 +302,7 @@ The expanded private fixture's 13 recipe-owning containers are admitted through
 runtime-alias and loaded-instance checks. Recipe IDs, original locks/scripts and
 existing stock remain intact. This is preservation, not recipe execution,
 merchant stock refresh or transfer permission; it does not make locked wine
-available through ordinary Take/Put. The [module calendar](ORIGINAL_GENERATORS.md#saved-module-calendar)
+available through ordinary Take/Put. The [module calendar](re/ORIGINAL_GENERATORS.md#saved-module-calendar)
 is likewise a saved source-time prerequisite, not a completed merchant AI.
 
 Gaylin's original barter dialogue and substitute stock contain an actual wine
@@ -341,7 +341,7 @@ Delivery, native grid, carrying weight, identification, one-use/replay rejection
 and private owner/observer projections passed. Same-world rewind/replay and a
 separate-process fresh restore preserved the purchased allocation and balances.
 All 373 runtime hashes and the complete original input closure matched after
-both worlds stopped. The [receipt identities and verification boundary](ORIGINAL_MERCHANT_OPEN.md#current-purchase-verification)
+both worlds stopped. The [receipt identities and verification boundary](re/ORIGINAL_MERCHANT_OPEN.md#current-purchase-verification)
 are recorded separately from historical results below. Run4 uses the corrected
 ordinary-buy captured-price code. Run3 remains preserved as an earlier-tree
 receipt without price-changing hooks; it is superseded for current acceptance.
@@ -374,7 +374,7 @@ took 1.53–1.60 seconds. The 94 focused cases and strict production build passe
 the 118-case UI baseline passed. Source atlas attachment and roof occlusion
 were verified; a visible frame awaits ordinary interior entry. That receipt did
 not claim a private merchant session, purchase or original Wine trading parity. See the
-[precise verification scope](ORIGINAL_GENERATORS.md#current-verification-scope).
+[precise verification scope](re/ORIGINAL_GENERATORS.md#current-verification-scope).
 
 The preceding copy/starting-inventory delivery's actual-source headless witness passed real 400 Gold, carried
 clothing, source grid/weight checks and same/fresh-host restoration. The separate

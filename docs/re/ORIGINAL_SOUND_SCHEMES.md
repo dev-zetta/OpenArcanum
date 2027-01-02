@@ -98,7 +98,7 @@ policy for sectors with zero sound flags. It uses the original calendar and
 keeps explicit SCR sound requests authoritative within their map epoch.
 A loopback replay covered the town-to-temple silence transition, a fresh
 interior reload, and restoration of the town selection on return.
-[Alpha source import](ALPHA_SOURCE_IMPORT.md)
+[Alpha source import](../ALPHA_SOURCE_IMPORT.md)
 
 ## Remaining scope
 

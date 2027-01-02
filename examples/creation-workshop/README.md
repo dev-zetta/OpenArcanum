@@ -9,7 +9,7 @@ current-map destination **-1** to reach wet `[12,10]`. MapList keys **5000/5001*
 correspond to runtime IDs **1/2**; raw positions transpose once from the original
 axes. The existing authored exits and waystones remain available. These are
 independently authored bytes, not copied retail exits. See the
-[source-backed jump delivery](../../docs/ORIGINAL_JUMP_POINTS.md) for the
+[source-backed jump delivery](../../docs/re/ORIGINAL_JUMP_POINTS.md) for the
 headless checks and visible travel-workshop verification scope.
 
 The catalog offers eight gameplay race identities and twelve legal race/gender combinations. Each combination has its own owned portrait and a checked body binding. Human and Half Orc use the Human body; male Elf and Half Elf use Elf, their female bodies use Human; Gnome and Halfling share Gnome; Dwarf and Half Ogre have their own bodies. This reflects the original physical artwork mapping without distributing its graphics. The six owned body/gender families have different alpha silhouettes and support every workshop outfit, weapon, shield, direction and conscious, attack, hit, unconscious and death pose.

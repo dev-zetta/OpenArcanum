@@ -1,7 +1,7 @@
 # Original junk piles
 
 Source-bound basic prototype 3023, runtime prototype 3043, now participates in
-the selected original world's [Gold](GOLD_GROUND.md) and
+the selected original world's [Gold](../GOLD_GROUND.md) and
 [ordinary-item](ORIGINAL_ORDINARY_ITEMS.md) ground services. Mixed-pile removal
 uses full singleton collapse, with ownership, References, source-ground links,
 Light and decay in the enclosing transaction. Current checkpoints require
@@ -67,7 +67,7 @@ but require no retail startup or currency grant. Item/merchant startup gates
 remain independent. The catalog contributes to content identity. The preceding
 Container delivery introduced `originalContainers` at checkpoint schema 33 /
 rules v47 and protocol 12. Current versions are stated above. The separate
-[owned ground-order profile](OWNED_GROUND_ORDER.md) stores its `groundOrder`
+[owned ground-order profile](../OWNED_GROUND_ORDER.md) stores its `groundOrder`
 state in that same checkpoint without granting Container pile formation.
 
 Owned server scripts call `ctx.game.createContainer(3023, mapId, [x, y])`. The
@@ -148,7 +148,7 @@ nonempty pile child-spill policy, arbitrary survivor script mutations and
 rendered/Wine witnesses remain separate. Gift/drop kernels require reached
 capabilities explicitly and refuse missing services.
 
-See [scripted item transfers](SCRIPT_ITEM_TRANSFERS.md) for gift/drop control
+See [scripted item transfers](../SCRIPT_ITEM_TRANSFERS.md) for gift/drop control
 flow and the previously accepted v45 build, full-suite and native receipts.
 
 ## Verification

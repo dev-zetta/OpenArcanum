@@ -125,7 +125,7 @@ the unmodified declared guard's packet 4 has zero combat separation. The mod
 scenario verifies original fighting selection, all 25-view rollback, a queued
 public checkpoint, fresh-process three-tile retreat, flag clearing and attack
 resumption. A second fresh process verifies the arrived pose and active attack.
-See [Source tactical retreat](NATIVE_COMBAT_AI.md#source-tactical-retreat-state410)
+See [Source tactical retreat](../NATIVE_COMBAT_AI.md#source-tactical-retreat-state410)
 for the exact distinction between mod evidence, retail coverage and remaining
 AI work. Cached Ghidra bodies 4AC180/4AC6E0/4AC7B0 were byte-matched again to the
 protected executable for this integration.

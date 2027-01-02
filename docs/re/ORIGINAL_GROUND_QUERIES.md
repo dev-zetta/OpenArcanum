@@ -619,7 +619,7 @@ queries, pickup/redrop and serialized reload, not only counts or sets.
 This milestone grants no inventory UI, transfer permission, direct insertion,
 Gold/Ammo merge, KeyRing finalizer, pile collapse, nonempty destruction, decay
 event or multiplayer/deferred behavior. The pure
-[dialogue gift/drop drivers](SCRIPT_ITEM_TRANSFERS.md) still require all
+[dialogue gift/drop drivers](../SCRIPT_ITEM_TRANSFERS.md) still require all
 reached services explicitly. A complete retail fallback and rendered/Wine
 comparison remain separate acceptance work.
 

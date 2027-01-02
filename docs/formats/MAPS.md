@@ -6,7 +6,7 @@ source hashes and opaque fields. The
 [converter reexport](../../@openarcanum/asset-converter/lib/src/maps/OriginalMap.cts)
 uses the same implementation. Reading these formats does not automatically
 declare a destination playable or import its world content. The current
-[authoritative adapter](../ORIGINAL_JUMP_POINTS.md) admits source-backed exits
+[authoritative adapter](../re/ORIGINAL_JUMP_POINTS.md) admits source-backed exits
 through the existing travel service.
 
 Evidence combines supplied original engine headers, the supplied executable and
@@ -133,7 +133,7 @@ The separate importer preserves complete suppliers and their hashes, rejects
 missing or ambiguous files, and publishes changed imports as candidates. Rules
 **v54** bind the new source behavior; checkpoint schema **37** and protocol
 **13** remain unchanged. See [source intake, supported behavior and
-verification](../ORIGINAL_JUMP_POINTS.md). Earlier results below remain evidence
+verification](../re/ORIGINAL_JUMP_POINTS.md). Earlier results below remain evidence
 for their recorded parser/Bates snapshots, not acceptance of the current adapter.
 
 ## Verification and recovered Bates slice

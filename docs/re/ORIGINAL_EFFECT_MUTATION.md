@@ -199,7 +199,7 @@ now keep a serialized baseline and detached section hashes, and each invalid
 checkpoint case runs independently. Private results use prefix
 `2026-11-14-critter-effects-` under `local-data/test-results/`.
 
-The [technical-discipline profile](TECHNICAL_DISCIPLINES.md) now supplies current
+The [technical-discipline profile](../TECHNICAL_DISCIPLINES.md) now supplies current
 learned degrees through the shared progression ledger and CP purchases.
 The manual profile does not recover placed manual MOBs, implement NPC manual
 effects, support active PC speed payload changes or apply

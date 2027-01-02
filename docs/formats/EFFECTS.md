@@ -65,7 +65,7 @@ Resource-source admission still requires its reviewed actors and exact source
 effect rows. It now derives stat and special changes from those verified rows
 instead of maintaining a second hand-transcribed arithmetic table. This does
 not expand actor admission, Heal skill execution or campaign coverage.
-The [effect mutation and expertise kernels](../ORIGINAL_EFFECT_MUTATION.md)
+The [effect mutation and expertise kernels](../re/ORIGINAL_EFFECT_MUTATION.md)
 now implement native installation/removal consequences and server-script host
 dispatch. A separate Source PC owner now stores ordered mutable expertise
 effects for retail manual IDs168..175. Its optional content declaration hashes

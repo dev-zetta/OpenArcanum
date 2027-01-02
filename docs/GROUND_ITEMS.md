@@ -1,7 +1,7 @@
 # Authored ground pickup and drop
 
 Source-bound original Food, Generic and Written items now have a separate
-[native whole-item action path](ORIGINAL_ORDINARY_ITEMS.md), with original
+[native whole-item action path](re/ORIGINAL_ORDINARY_ITEMS.md), with original
 hooks, real junk piles and decay. The authored profile described below keeps
 its own explicit admission and placement rules.
 

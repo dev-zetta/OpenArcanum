@@ -179,10 +179,10 @@ exits and script teleports, including same-map relocation. Waiting/dismissed
 migrants retain their current map through fresh-host checkpoints and client
 restoration. One pending social/script transaction uses final membership; safe
 connected separate arrivals and complete rollback are modern engine policies.
-See [world travel](TRAVEL.md) for source evidence and the direct-PC-follower scope.
+See [world travel](../TRAVEL.md) for source evidence and the direct-PC-follower scope.
 Spread Out (`SO`) and Stay Close now use the reviewed
 [original follower scheduling](ORIGINAL_FOLLOWERS.md). Bounded wine destruction
-has a separate [transactional lifecycle](ITEM_LIFECYCLE.md); legitimate
+has a separate [transactional lifecycle](../ITEM_LIFECYCLE.md); legitimate
 acquisition and the full playable wine dialogue route remain unfinished.
 Barter (`B`) and the NPC sheet (`CE`) still fault with transaction rollback.
 General reputation/effects, other NPC profiles, follower combat,

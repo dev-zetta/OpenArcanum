@@ -8,7 +8,7 @@ The controlled actor, ECS manager, immutable object identities, inventory, equip
 
 `rules/Travel.json` declares an entry map, map directory IDs, their original MapList keys and tile exits. A tile exit has an immutable ID, source map/location, destination map/location, label and `activation: "tile"`. Moving onto the source tile activates it. The Travel panel submits its advertised exit ID and the actor walks there; clients cannot choose a landing coordinate. Arrival tiles should differ from return exit tiles to avoid an automatic bounce.
 
-[Original `map.jmp` suppliers](ORIGINAL_JUMP_POINTS.md) can also declare exits.
+[Original `map.jmp` suppliers](re/ORIGINAL_JUMP_POINTS.md) can also declare exits.
 The authority reserves the first matching source row before tile/sector/follower
 callbacks and completes party travel afterward. Native runtime destination IDs
 and the current-map sentinel `-1` remain distinct from SCR's MapList operands.
@@ -141,7 +141,7 @@ other recruitment profiles remain future work.
 ## Earlier follower delivery validation
 
 These totals describe that delivery's recorded source snapshot. Current JMP
-verification is recorded in [original jump points](ORIGINAL_JUMP_POINTS.md).
+verification is recorded in [original jump points](re/ORIGINAL_JUMP_POINTS.md).
 
 The complete Node regression suite passes **1,525 tests**. New owned cases
 cover multiple travellers, waiting subtrees, connected/blocked arrivals,

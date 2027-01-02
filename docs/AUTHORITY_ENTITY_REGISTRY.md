@@ -61,4 +61,4 @@ The generation migration reduces Raw plus owned-registry module SELF from
 module SELF totals. Whole-job wall time falls from 666.878 to 510.506 seconds,
 while the normal-frame phase changes from 186.662 to 192.648 seconds. This is an
 architectural validation improvement, with responsive gameplay still open.
-See the [current comparison and scope](ORIGINAL_NPC_PICKUP_INSERTION.md#immutable-entity-membership-and-reference-validation).
+See the [current comparison and scope](re/ORIGINAL_NPC_PICKUP_INSERTION.md#immutable-entity-membership-and-reference-validation).

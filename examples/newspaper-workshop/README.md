@@ -42,4 +42,4 @@ attachment claim. Entry3 deliberately fails after staging a variable and message
 those effects must roll back. The Source opt-in regression exercises these actual
 compiled files through the server's loaded manifest, public pickup/Use, private
 ACKs and fresh-server restoration. See
-[engine behavior and limits](../../docs/ORIGINAL_NEWSPAPERS.md).
+[engine behavior and limits](../../docs/re/ORIGINAL_NEWSPAPERS.md).

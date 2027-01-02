@@ -296,7 +296,7 @@ The following are project-specific implications, not measured performance claims
   in our server; an industry example supplies no transferable NPC-count guarantee.
 - **Keep time coherent.** Current movement uses a development tile duration;
   script time advances 8× elapsed with a cap. The subsequent bounded
-  [source module calendar](ORIGINAL_GENERATORS.md#saved-module-calendar) projects
+  [source module calendar](re/ORIGINAL_GENERATORS.md#saved-module-calendar) projects
   that saved clock from the reviewed origin; complete sleep/rest agendas remain
   unfinished. AI durations need declared units and a common world-time policy.
   One machine's wall-clock work budget must not change authoritative outcomes.

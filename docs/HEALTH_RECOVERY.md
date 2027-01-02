@@ -93,7 +93,7 @@ and `00449FDA` (108). These are selected blocks within the dispatcher, not
 independent complete functions. Native noncritter HP/FT getters differ; this
 modern resource profile does not flatten them into a guessed common default.
 
-The later [item-spell work](ORIGINAL_ITEM_SPELLS.md#original-resources-and-spell-artwork)
+The later [item-spell work](re/ORIGINAL_ITEM_SPELLS.md#original-resources-and-spell-artwork)
 adds detached original maximum-resource/effect arithmetic and an HP-only heal
 plan. The plan preserves raw damage writes, conditional Resting scheduling,
 mandatory health invalidation and the explicit real-time/turn-based reaction
@@ -193,7 +193,7 @@ that player exists, then checks the latest snapshot immediately before
 readiness. Resource UI is available independently of combat controls. The
 current increment passes 215 focused cases across 15 files, 154 UI cases across
 four fresh processes, the full production build and the native potion/storage
-save/load regression. See [current verification](ORIGINAL_ITEM_SPELLS.md#current-verification)
+save/load regression. See [current verification](re/ORIGINAL_ITEM_SPELLS.md#current-verification)
 for evidence and limits.
 
 ## Current retail potion work
@@ -209,7 +209,7 @@ HP damage or an injury flag. It does not declare an undead exclusion. The earlie
 association with Maintain/Damage row7507 used the wrong record offset. Native
 loader offset checks correct that association. The source index and initial
 item-trigger/target/effect analysis are documented in
-[original item spells](ORIGINAL_ITEM_SPELLS.md); generic live spell execution
+[original item spells](re/ORIGINAL_ITEM_SPELLS.md); generic live spell execution
 remains unimplemented.
 
 The ignored supplier audit in `local-data/research/healing-2026-10-18/` pins
@@ -703,4 +703,4 @@ bounds in `source-fatigue-root-2026-11-03/constants1226.json`, and Source scene
 `2026-11-03-source-fatigue464.json` plus its run receipt. The raw scene's static
 scope sentence has a corrected FT baseline annotation in
 `source-fatigue-root-2026-11-03/source-fatigue464-annotation.json`; its scalar
-observations are unchanged. See [ranged integration](ORIGINAL_RANGED_COMBAT.md#source-fatigue-and-the-next-hit-boundary-2026-11-03).
+observations are unchanged. See [ranged integration](re/ORIGINAL_RANGED_COMBAT.md#source-fatigue-and-the-next-hit-boundary-2026-11-03).

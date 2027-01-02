@@ -3,8 +3,8 @@
 Reviewed original whole Food, Generic and Written items now use the original
 inventory and ground services for Pickup, Drop, Container Take and Container
 Put. This is a separate path from the
-[authored ground profile](GROUND_ITEMS.md) and from
-[Gold debit, birth and merging](GOLD_GROUND.md).
+[authored ground profile](../GROUND_ITEMS.md) and from
+[Gold debit, birth and merging](../GOLD_GROUND.md).
 
 Admission requires the retained source declaration, current object allocation
 and the corresponding world services. A renderer template or object type alone

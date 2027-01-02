@@ -113,12 +113,12 @@ no floor node. Nonzero source offsets restore through the same transaction.
 The default undeclared-world policy remains one ground item per tile. This
 owned slice does not admit native world membership or Near parity; native
 bootstrap, save overlays and reference-induced sector loads remain explicit
-[source-proof obligations](ORIGINAL_GROUND_QUERIES.md#remaining-fresh-save-and-bootstrap-admission).
+[source-proof obligations](re/ORIGINAL_GROUND_QUERIES.md#remaining-fresh-save-and-bootstrap-admission).
 
 ## Native workshop verification
 
 The earlier schema 32 / rules v46
-[Container integration receipt](ORIGINAL_JUNK_PILES.md#verification) passes
+[Container integration receipt](re/ORIGINAL_JUNK_PILES.md#verification) passes
 the production build, 3,271 Node tests, 133 focused cases and the full native
 workshop, including exact source-color pixels and checkpoint rewind/replay.
 
@@ -142,7 +142,7 @@ Project-local scratch and the existing memory limits apply to every run.
 
 ## Ordinary original shop entry
 
-The [shop-entry witness](ORIGINAL_SHOP_ENTRY.md) passes the real Electron client
+The [shop-entry witness](re/ORIGINAL_SHOP_ENTRY.md) passes the real Electron client
 and authenticated local TCP authority/observer path: ordinary door Use and
 movement into Gaylin's shop, automatic roof uncovering, original Talk/Barter,
 buying for 24 Gold, selling for 5 and UI Close/Save/Load. It retains the same NPC
@@ -196,7 +196,7 @@ remains a valid sale and invokes neither Gold nor trade reaction. Ordinary
 settlement retains the captured offer through goods hooks, reads fresh worth
 before payment, pays merchant→PC, and identifies the sold item last.
 Conserving payer checks and signed-overflow rejection are explicit modern
-authority policies. See [source order and boundaries](ORIGINAL_MERCHANT_SALE.md).
+authority policies. See [source order and boundaries](re/ORIGINAL_MERCHANT_SALE.md).
 
 The current-source witness uses the unchanged 191-row Gaylin dialogue and an
 actually offered Barter response. Buying the exact wine costs 24; selling that
@@ -351,8 +351,8 @@ universe. It uses recovered native vicinity bounds and the explicitly modern
 fixed authoritative interest region. Restore admits only captured stock timers.
 The PC's MA/TA source gate uses captured loaded-sector metadata and the reviewed
 neutral source profile; absent coverage is not replaced with an assumed zero.
-See [merchant integration](ORIGINAL_MERCHANT_OPEN.md) and
-[stock refresh boundaries](ORIGINAL_STOCK_REFRESH.md). The dated receipts below
+See [merchant integration](re/ORIGINAL_MERCHANT_OPEN.md) and
+[stock refresh boundaries](re/ORIGINAL_STOCK_REFRESH.md). The dated receipts below
 retain the verification limits of their earlier code.
 
 The historical protocol9/v39 acceptance restores the saved original world and repeats
@@ -363,7 +363,7 @@ then matches 47 independent source draws, resetting 27 rows and creating 29
 items plus 1,131 stock Gold. Merchant Gold remains 1,143 and PC Gold remains 400.
 All 371 current implementation hashes and original inputs match after teardown.
 The earlier first-sweep/late-rollback witness remains explicitly partial; see
-the scope and private report paths in [merchant integration](ORIGINAL_MERCHANT_OPEN.md).
+the scope and private report paths in [merchant integration](re/ORIGINAL_MERCHANT_OPEN.md).
 
 The rendered Electron suite passes 122 tests / 1,063 assertions, including four
 merchant lifecycle cases. Recorded application errors and failed requests are
@@ -533,7 +533,7 @@ with native tokenization, signed numeric conversion, ordered duplicates and
 mandatory prototype validation. The stock-refresh kernel uses the ScriptEngine
 draft for original RNG, saved timers, due gates, reset and generation order.
 Trusted native seed writes support the SpawnOnce branch without exposing seed
-mutation to editable scripts. See [stock refresh](ORIGINAL_STOCK_REFRESH.md).
+mutation to editable scripts. See [stock refresh](re/ORIGINAL_STOCK_REFRESH.md).
 
 Retail restocking remains disabled until retained non-Gold allocation/restore,
 native ground drops, creation hooks and viewport/vicinity services are connected.
@@ -594,7 +594,7 @@ tested through the native CommonJS loader. Production UI output is restored.
 
 ## Generator world integration on October 15, 2026
 
-[Generator integration](ORIGINAL_GENERATORS.md) now composes real NPC/item copies,
+[Generator integration](re/ORIGINAL_GENERATORS.md) now composes real NPC/item copies,
 retained ownership, dynamic script attachments and AI registry validation in one
 world transaction. Fresh restore stages NPC and Gold allocations before building
 one Manager registry. Rewind preserves future object identities outside active
@@ -632,7 +632,7 @@ parity remain open. Evidence is under
 
 ## Original generator foundations on October 15, 2026
 
-The [generator foundations](ORIGINAL_GENERATORS.md) add native packed-field
+The [generator foundations](re/ORIGINAL_GENERATORS.md) add native packed-field
 decoding, day/night/visibility/count gates and game-time deadlines; a reversible
 real eight-object ECS copy; and sanitized, hash-verified client birth replicas.
 The converter retains cached Ammo and shared substitute-stock references without
@@ -702,7 +702,7 @@ preflights coordinated rollback before any state rewinds. Original-source
 checks establish Gaylin's seven immediate items, live social inputs and the
 bounded default starting-inventory sequence. At that delivery, production retail
 startup, generated NPC admission and private merchant purchases remained pending; see
-[barter](BARTER.md) and [initialization](ORIGINAL_INITIALIZATION.md).
+[barter](BARTER.md) and [initialization](re/ORIGINAL_INITIALIZATION.md).
 
 The final full Node suite passes **1,788 tests**, with no failures, skips or
 cancellations. Strict TS7 checks cover **678 authored source/declaration files**;
@@ -2369,7 +2369,7 @@ networking, persistence and operating budgets. See the roadmap's M0–M6 gates.
 
 ## Original header and format audit
 
-[ORIGINAL_FORMATS](ORIGINAL_FORMATS.md) links the object, prototype, ART,
+[ORIGINAL_FORMATS](re/ORIGINAL_FORMATS.md) links the object, prototype, ART,
 multiplayer and pipeline references, the complete numeric enum catalog, and
 confirmed converter/runtime issues. `npm run audit:original-headers` reads the
 five private headers from `../original_source` by default. Pass explicit

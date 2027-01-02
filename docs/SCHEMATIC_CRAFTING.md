@@ -2,7 +2,7 @@
 
 Current development saves use world82, resource schema2 and rules166 (protocol47).
 Manual expertise now comes from the resource owner's canonical effect list;
-see [effect ownership](ORIGINAL_EFFECT_MUTATION.md). Earlier verification
+see [effect ownership](re/ORIGINAL_EFFECT_MUTATION.md). Earlier verification
 sections below record the identities used for those historical runs. Their
 old checkpoints are not current restore inputs.
 
@@ -328,4 +328,4 @@ parity remain open.
 
 The recovered timed Invigorator program, its checked decoder and the remaining
 live integration gates are described in
-[Timed original item spells](ORIGINAL_TIMED_ITEM_SPELLS.md).
+[Timed original item spells](re/ORIGINAL_TIMED_ITEM_SPELLS.md).

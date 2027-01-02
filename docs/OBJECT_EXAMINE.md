@@ -72,7 +72,7 @@ known/unknown NPC description fields. Retail text remains private local data.
 
 ## Optional noncritter details
 
-The same owner panel can now show [source-backed selected details](ORIGINAL_SELECTED_DETAILS.md)
+The same owner panel can now show [source-backed selected details](re/ORIGINAL_SELECTED_DETAILS.md)
 for Portals, Containers and Scenery. The optional text/icon catalog pair requires
 the existing object-description catalog. It uses current flags, signed native
 HP arithmetic without clamping, whole intgame status text and the source-selected
@@ -84,7 +84,7 @@ The lock path uses the saved world calendar when reached; it does not invent an
 hour. Scenery townmap-note insertion remains unsupported, and Item/Critter
 details and AP/requirement services are still incomplete. The new feature passes
 732 targeted cases, the TS7 build and completed native workshop/Bates witnesses;
-see its [delivery document](ORIGINAL_SELECTED_DETAILS.md#verification) for the
+see its [delivery document](re/ORIGINAL_SELECTED_DETAILS.md#verification) for the
 interrupted workshop-supervisor qualification. The receipts below describe
 earlier Examine increments.
 

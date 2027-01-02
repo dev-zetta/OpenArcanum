@@ -1228,7 +1228,7 @@ generation and undo restores the exact earlier view while advancing its
 revision. Membership stamps replace repeated membership traversal; they grant
 no component, pose, Source, lifetime or transaction-phase permission. Client
 and editor Managers retain their runtime Maps. See the
-[registry contract](AUTHORITY_ENTITY_REGISTRY.md).
+[registry contract](../AUTHORITY_ENTITY_REGISTRY.md).
 
 Source279 passes the complete installed-engine scenario after that migration.
 Compared with Source273, Raw plus owned-registry sampled module SELF falls from

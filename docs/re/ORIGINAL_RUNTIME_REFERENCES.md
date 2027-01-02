@@ -7,7 +7,7 @@ objects, startup inventory, copied NPC graphs, born items, Containers and Gold.
 It rejects unclassified allocations and conflicting lineage claims.
 
 Authoritative Managers expose immutable ordered membership generations; see
-[the entity registry contract](AUTHORITY_ENTITY_REGISTRY.md) for write ownership,
+[the entity registry contract](../AUTHORITY_ENTITY_REGISTRY.md) for write ownership,
 transaction phases and the limits of membership stamps.
 
 Initial source identities retain all 24 serialized ObjectID bytes. The compact
@@ -224,7 +224,7 @@ under `local-data/research/`, SHA256
 `f9f3f7a6116296cba27b46bf8dbb885d658557029d379719b19e0f7ea794f54e`;
 its clone finalizer records unchanged originals.
 
-The [private Examine panel](OBJECT_EXAMINE.md) supplies a usable modern
+The [private Examine panel](../OBJECT_EXAMINE.md) supplies a usable modern
 description feature. Complete native selected detail/requirement services,
 sector loading and a live event scheduling policy are still required before
 enabling the native queued refresh host. Opted-in population lights now join
@@ -272,7 +272,7 @@ tests across 57 fresh files and the full TS7 production build for 1,077 authored
 files / 2,410 script modules. The actual workshop verifies private native-pointer
 hover and full inventory/checkpoint gameplay; Bates verifies the original-data
 scene with the private system-description supplier. Both have clean application
-logs and stopped servers. See [current evidence and limits](OBJECT_EXAMINE.md#verification).
+logs and stopped servers. See [current evidence and limits](../OBJECT_EXAMINE.md#verification).
 
 The preceding reference-registry delivery passed **794 tests across 38 files**, each in a fresh
 process with a 512 MiB heap, 1 GiB data cap and 90-second deadline. Source and

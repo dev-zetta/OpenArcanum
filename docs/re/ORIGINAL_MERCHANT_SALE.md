@@ -130,7 +130,7 @@ Focused checks cover source identity and proof drift, HP/retail/Haggle arithmeti
 script order and Expert bypass, zero/partial cash clamping, goods veto effects,
 late faults, exact retained allocation and reciprocal PC/stock grids. Full
 merchant-sale baseline and original-source acceptance receipts are recorded in
-[development verification](DEVELOPMENT.md#original-merchant-selling): strict TS7
+[development verification](../DEVELOPMENT.md#original-merchant-selling): strict TS7
 and production builds, all 2,897 Node tests,130 rendered cases / 1,149 assertions,
 the native inventory workshop and original wine buy→sell→rewind/fresh restore.
 The combined private receipt SHA-256 is

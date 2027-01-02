@@ -27,9 +27,9 @@ checks. A partial final record rejects the entire parse. The retained records,
 including sparse-array entry rows, are immutable and do not alias input bytes.
 The native aggregate basename helper reproduces the executable's ASCII
 add-13/wrap-by-24/reverse arithmetic. Save overlays, VFS selection and editor
-MOB correspondence require separate checks; see [bootstrap evidence](../ORIGINAL_GROUND_QUERIES.md#native-bootstrap-and-the-mobile-aggregate).
+MOB correspondence require separate checks; see [bootstrap evidence](../re/ORIGINAL_GROUND_QUERIES.md#native-bootstrap-and-the-mobile-aggregate).
 
-The optional [ground source census](../ORIGINAL_GROUND_SOURCES.md) joins raw
+The optional [ground source census](../re/ORIGINAL_GROUND_SOURCES.md) joins raw
 SEC/MOB/PRO references, conversion spans and actual projected documents. It
 preserves held, Off and Destroyed objects without granting ground membership
 or treating editor filenames as a native insertion sequence.

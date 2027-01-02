@@ -99,7 +99,7 @@ The instrumented run processed 912 motion drafts (759 offset, 70 word, 83
 tile) across 193 native movement ticks. Its native movement p95 was 752 ms;
 82 same-sector ticks had 707 ms p95; all 202 active ticks exceeded 50 ms.
 The adjacent unprofiled route on the same build in
-[first-alpha evidence](FIRST_ALPHA.md#versioned-same-sector-walk-crossings)
+[first-alpha evidence](../FIRST_ALPHA.md#versioned-same-sector-walk-crossings)
 had 816 ms native Walk p95 and 729 ms same-sector p95. Profiled and
 unprofiled numbers are different measurement conditions, not a before/after
 speedup comparison. The 50 ms p95 target remains open by more than an order

@@ -61,7 +61,7 @@ Admission in this witness is a trusted engine task, not recovered player UI or
 network authentication. Rendering, matched Wine NPC interaction/timing,
 interactive performance, general crowd avoidance and the concurrent Door-task
 contention described below remain open. The separate Wine Temple-door/map
-transition witness is documented in [the oracle notes](ORACLE.md#temple-door-reference-save-2026-11-07).
+transition witness is documented in [the oracle notes](../ORACLE.md#temple-door-reference-save-2026-11-07).
 
 Private evidence: `2026-11-07-npc-native-portal-full3198-chain.json`,
 `2026-11-07-npc-native-portal-qa3199.json` and
@@ -638,7 +638,7 @@ The earlier verifier attempt is preserved separately; its mistake was the
 optional-int64 presence-byte offset, and required no engine change. Runtime
 Rules95, Native9, checkpoint67 and protocol24 remain unchanged by this cut.
 The reference harness now supports verified native input and a reusable
-original Crash Site save; see [the oracle workflow](ORACLE.md). A matched Wine
+original Crash Site save; see [the oracle workflow](../ORACLE.md). A matched Wine
 Door approach remains outstanding.
 
 ## Cardinal approach, crossing and restore verification, 2026-11-07

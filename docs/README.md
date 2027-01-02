@@ -20,19 +20,19 @@ This index organizes the repository's technical design notes, original-game pari
 
 ## Rendering, Art & Original Formats
 
-- [Original Formats & Header Audit](ORIGINAL_FORMATS.md) — Enums, prototypes, object layouts, and binary specs
+- [Original Formats & Header Audit](re/ORIGINAL_FORMATS.md) — Enums, prototypes, object layouts, and binary specs
 - [ART Import & Presentation](ART_IMPORT.md) · [ART Trailers](ART_TRAILERS.md) · [Critter Artwork](CRITTER_ARTWORK.md) · [Monster Artwork](MONSTER_ARTWORK.md) · [Elemental Artwork](ELEMENTAL_ARTWORK.md)
-- [Dynamic Object Lights](ORIGINAL_OBJECT_LIGHTS.md) · [Wall Occlusion](ORIGINAL_WALL_OCCLUSION.md) · [Roof Occlusion](ORIGINAL_ROOF_OCCLUSION.md) · [Position Terrain & Wading](ORIGINAL_POSITION_TERRAIN.md)
-- [Townmaps](ORIGINAL_TOWNMAPS.md) · [Townmap Notes](ORIGINAL_TOWNMAP_NOTES.md) · [Sound Schemes](ORIGINAL_SOUND_SCHEMES.md)
+- [Dynamic Object Lights](re/ORIGINAL_OBJECT_LIGHTS.md) · [Wall Occlusion](re/ORIGINAL_WALL_OCCLUSION.md) · [Roof Occlusion](re/ORIGINAL_ROOF_OCCLUSION.md) · [Position Terrain & Wading](re/ORIGINAL_POSITION_TERRAIN.md)
+- [Townmaps](re/ORIGINAL_TOWNMAPS.md) · [Townmap Notes](re/ORIGINAL_TOWNMAP_NOTES.md) · [Sound Schemes](re/ORIGINAL_SOUND_SCHEMES.md)
 
 ## Gameplay Systems & Original-Game Parity
 
 - **Character & Progression:** [Character Creation](CHARACTER_CREATION.md) · [Attributes](ATTRIBUTES.md) · [Character Skills](CHARACTER_SKILLS.md) · [Progression](PROGRESSION.md) · [Created Expedition](CREATED_EXPEDITION.md)
-- **Movement & World:** [Native PC Movement](ORIGINAL_PC_NATIVE_MOVEMENT.md) · [Player Movement](ORIGINAL_PLAYER_MOVEMENT.md) · [Jump Points](ORIGINAL_JUMP_POINTS.md) · [Relocation State](ORIGINAL_RELOCATION_STATE.md) · [Travel](TRAVEL.md) · [Original Regions](ORIGINAL_REGIONS.md)
-- **Combat & Recovery:** [Combat](COMBAT.md) · [Original Player Combat](ORIGINAL_PLAYER_COMBAT.md) · [Ranged Combat](ORIGINAL_RANGED_COMBAT.md) · [Ammunition](AMMUNITION.md) · [Critical Effects](ORIGINAL_CRITICAL_EFFECTS.md) · [Damage Resistance](ORIGINAL_DAMAGE_RESISTANCE.md) · [Health Recovery](HEALTH_RECOVERY.md) · [Combat Performance](ORIGINAL_COMBAT_PERFORMANCE.md)
-- **Magick & Technology:** [Original Item Spells](ORIGINAL_ITEM_SPELLS.md) · [Spell Batches](ORIGINAL_SPELL_BATCHES.md) · [Potions](POTIONS.md) · [Technical Disciplines](TECHNICAL_DISCIPLINES.md) · [Schematic Crafting](SCHEMATIC_CRAFTING.md)
-- **Items, Inventory & Economy:** [Equipment](EQUIPMENT.md) · [Weight & Encumbrance](WEIGHT.md) · [Keys & Locks](KEYS.md) · [Lockpicking](ORIGINAL_LOCKPICKING.md) · [Ground Items](GROUND_ITEMS.md) · [Gold Ground Transfers](GOLD_GROUND.md) · [Item Lifecycle](ITEM_LIFECYCLE.md) · [Item Display](ITEM_DISPLAY.md) · [Inventory Recovery](INVENTORY_RECOVERY.md) · [Barter](BARTER.md) · [Object Examine](OBJECT_EXAMINE.md) · [Written Reader](ORIGINAL_WRITTEN_READER.md) · [Newspapers](ORIGINAL_NEWSPAPERS.md)
-- **AI, Dialogue & Quests:** [AI Architecture](AI.md) · [AI Research](AI_RESEARCH.md) · [Native Combat AI](NATIVE_COMBAT_AI.md) · [NPC Agendas](ORIGINAL_NPC_AGENDAS.md) · [Followers](ORIGINAL_FOLLOWERS.md) · [Dialogue & Quests](DIALOGUE_QUESTS.md) · [Original Dialogue & Party](ORIGINAL_DIALOGUE_AND_PARTY.md) · [Scripting](SCRIPTING.md) · [Campaign Scripting](ORIGINAL_CAMPAIGN_SCRIPTING.md)
+- **Movement & World:** [Native PC Movement](re/ORIGINAL_PC_NATIVE_MOVEMENT.md) · [Player Movement](re/ORIGINAL_PLAYER_MOVEMENT.md) · [Jump Points](re/ORIGINAL_JUMP_POINTS.md) · [Relocation State](re/ORIGINAL_RELOCATION_STATE.md) · [Travel](TRAVEL.md) · [Original Regions](re/ORIGINAL_REGIONS.md)
+- **Combat & Recovery:** [Combat](COMBAT.md) · [Original Player Combat](re/ORIGINAL_PLAYER_COMBAT.md) · [Ranged Combat](re/ORIGINAL_RANGED_COMBAT.md) · [Ammunition](AMMUNITION.md) · [Critical Effects](re/ORIGINAL_CRITICAL_EFFECTS.md) · [Damage Resistance](re/ORIGINAL_DAMAGE_RESISTANCE.md) · [Health Recovery](HEALTH_RECOVERY.md) · [Combat Performance](re/ORIGINAL_COMBAT_PERFORMANCE.md)
+- **Magick & Technology:** [Original Item Spells](re/ORIGINAL_ITEM_SPELLS.md) · [Spell Batches](re/ORIGINAL_SPELL_BATCHES.md) · [Potions](POTIONS.md) · [Technical Disciplines](TECHNICAL_DISCIPLINES.md) · [Schematic Crafting](SCHEMATIC_CRAFTING.md)
+- **Items, Inventory & Economy:** [Equipment](EQUIPMENT.md) · [Weight & Encumbrance](WEIGHT.md) · [Keys & Locks](KEYS.md) · [Lockpicking](re/ORIGINAL_LOCKPICKING.md) · [Ground Items](GROUND_ITEMS.md) · [Gold Ground Transfers](GOLD_GROUND.md) · [Item Lifecycle](ITEM_LIFECYCLE.md) · [Item Display](ITEM_DISPLAY.md) · [Inventory Recovery](INVENTORY_RECOVERY.md) · [Barter](BARTER.md) · [Object Examine](OBJECT_EXAMINE.md) · [Written Reader](re/ORIGINAL_WRITTEN_READER.md) · [Newspapers](re/ORIGINAL_NEWSPAPERS.md)
+- **AI, Dialogue & Quests:** [AI Architecture](AI.md) · [AI Research](AI_RESEARCH.md) · [Native Combat AI](NATIVE_COMBAT_AI.md) · [NPC Agendas](re/ORIGINAL_NPC_AGENDAS.md) · [Followers](re/ORIGINAL_FOLLOWERS.md) · [Dialogue & Quests](DIALOGUE_QUESTS.md) · [Original Dialogue & Party](re/ORIGINAL_DIALOGUE_AND_PARTY.md) · [Scripting](SCRIPTING.md) · [Campaign Scripting](re/ORIGINAL_CAMPAIGN_SCRIPTING.md)
 
 ## History & Governance
 

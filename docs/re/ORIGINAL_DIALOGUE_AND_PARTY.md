@@ -4,7 +4,7 @@ This document records the original dialogue/party foundation delivery and its
 validation scope. Subsequent work connects the bounded
 [live Sogg conversation](ORIGINAL_SOCIAL.md),
 [source follower orders](ORIGINAL_FOLLOWERS.md),
-[party travel](TRAVEL.md) and [item lifecycle](ITEM_LIFECYCLE.md).
+[party travel](../TRAVEL.md) and [item lifecycle](../ITEM_LIFECYCLE.md).
 The counts and missing integrations in the historical validation section below
 describe that earlier foundation. No Wine recruitment parity is claimed.
 
@@ -88,7 +88,7 @@ and reversible reaction/party/session participants can join the commit. The
 opening SCR's `prepareDialogues` hook receives the same active draft so NPC entry
 effects need no recursive transaction. Private publication occurs after commit;
 delivery faults cannot roll back or replay a consumed choice. See the
-[host transaction contract](SCRIPTING.md#host-driven-dialogue-transactions).
+[host transaction contract](../SCRIPTING.md#host-driven-dialogue-transactions).
 
 The foundation checks compiled all 185 rows in each supplied Sogg profile and all 41
 override rows without copying retail text into public tests. A separate actual
@@ -283,7 +283,7 @@ preserved. Compound selectors13/14 explicitly refuse until their nullable
 appended handle can be represented. Missing services, invalid/async results,
 host faults and retained resolver use inside an active invocation poison the
 transaction; staged effects use the existing rollback/publication boundary.
-See [the SDK boundary](SCRIPTING.md#floating-speech-host-boundary).
+See [the SDK boundary](../SCRIPTING.md#floating-speech-host-boundary).
 
 Native `0057CC70` invokes SCR slot9 before any external encounter begin;
 only return 1 enters follower/default Talk routing. The service now permits

@@ -9,7 +9,7 @@ compatibility.
 ## Native player attack progress
 
 The declared unarmed Source Native profile now connects normal
-[player Attack/Cancel commands](ORIGINAL_PLAYER_COMBAT.md) to its original
+[player Attack/Cancel commands](re/ORIGINAL_PLAYER_COMBAT.md) to its original
 scheduler, artwork and damage owners. A native original-data desktop sequence
 covers stance changes, visible attack frames, cancellation and Save/Load.
 The owned encounter documented below retains its authored service. Broader
@@ -117,7 +117,7 @@ history empty.
 The client renders the announced Stand/Attack/AttackLow frame with the correct
 unarmed combat appearance and no local animation extrapolation. This projection
 first appeared in protocol 33 and content rules v116. The current bounded
-[original player commands](ORIGINAL_PLAYER_COMBAT.md) connect Attack/Cancel to
+[original player commands](re/ORIGINAL_PLAYER_COMBAT.md) connect Attack/Cancel to
 the original scheduler for the declared adjacent unarmed opponent. Automatic
 approach and broader combat remain open.
 Player Attack18/19 requests, running swings and pending cancellation callbacks
@@ -473,14 +473,14 @@ The combat status area reserves two text lines so background reads do not shift
 the controls below it.
 
 The separate Source Native backend now has a bounded original NPC death path.
-See [Original NPC death lifecycle](ORIGINAL_NPC_DEATH.md) for its authoritative
+See [Original NPC death lifecycle](re/ORIGINAL_NPC_DEATH.md) for its authoritative
 execution, original-data witness and remaining client/persistence work.
 
-[Original player knockdown](ORIGINAL_PC_KNOCKDOWN.md) documents the separate
+[Original player knockdown](re/ORIGINAL_PC_KNOCKDOWN.md) documents the separate
 Source self-hit/NPC critical-hit paths, actual goal interruption, FallDown/GetUp,
 transaction rollback and checkpoint replay. Its verification scope and remaining
 work are independent of the owned combat profile described above.
 
-[Original player commands](ORIGINAL_PLAYER_COMBAT.md) connect the normal
+[Original player commands](re/ORIGINAL_PLAYER_COMBAT.md) connect the normal
 Attack/Cancel UI and socket intentions to that scheduler, with private vitals
 and phases, actual range/ray checks and no predicted owned action clock.

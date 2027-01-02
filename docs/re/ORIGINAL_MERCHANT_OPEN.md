@@ -97,7 +97,7 @@ TCP or Wine gameplay certification.
 ## Current purchase verification
 
 This protocol10/rules-v40 receipt is historical. Current protocol11 selling
-acceptance is recorded in [development verification](DEVELOPMENT.md#original-merchant-selling).
+acceptance is recorded in [development verification](../DEVELOPMENT.md#original-merchant-selling).
 The preceding merchant-sale baseline passed 2,897 Node tests, strict TS7/production builds, 130 rendered
 cases / 1,149 assertions and the native inventory workshop. Recorded application
 errors and failed requests are empty, both Electron hosts stop, and all 13,284

@@ -13,14 +13,14 @@ for its verified scope and remaining restrictions.
 The separately declared unled NPC defender now supports original death playback,
 one-day corpse retirement, Destroy2 veto/fault rollback and restored destruction
 state. Its native gold supports [private player corpse-loot and ground
-pickup](ORIGINAL_CORPSE_LOOT.md). General NPC inventory and equipment remain
+pickup](re/ORIGINAL_CORPSE_LOOT.md). General NPC inventory and equipment remain
 unfinished.
-See the [NPC death lifecycle](ORIGINAL_NPC_DEATH.md) for the exact Source profile,
+See the [NPC death lifecycle](re/ORIGINAL_NPC_DEATH.md) for the exact Source profile,
 world-time harness, client projection and checkpoint evidence.
 
-The Native owner also supports an explicit [local-location movement request](ORIGINAL_NATIVE_LOCAL_MOVEMENT.md)
+The Native owner also supports an explicit [local-location movement request](re/ORIGINAL_NATIVE_LOCAL_MOVEMENT.md)
 through goal7, turn53 and walk5, with active and completed checkpoint witnesses.
-The policy can now [preempt local movement with combat](ORIGINAL_NATIVE_COMBAT_HANDOFF.md)
+The policy can now [preempt local movement with combat](re/ORIGINAL_NATIVE_COMBAT_HANDOFF.md)
 through the actual native priority/cleanup path.
 
 The module policy declares one authored hostile NPC and the controlled player.
@@ -127,7 +127,7 @@ invocation memory and retains no other target, pose, timer, function or selectio
 Restoring the saved game clock restores cadence; restoring the native graph
 restores execution. There is no additional AI checkpoint schema or process timer.
 Checkpoint schema68 stays current. Content identity distinguishes the AI policy
-from a world without it. See [native checkpoints](ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md).
+from a world without it. See [native checkpoints](re/ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md).
 
 ## Evidence and limits
 
@@ -1573,7 +1573,7 @@ native GPU raster parity, general NPC death, all worn/critical effects, corpse
 loot/destruction or campaign completion. At that milestone checkpoint68 refused
 these private death states. Native image12 / World70 now supports the selected
 PC death/corpse save/load path; see
-[native combat checkpoints](ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md).
+[native combat checkpoints](re/ORIGINAL_NATIVE_COMBAT_CHECKPOINTS.md).
 One-day PC corpse-event dispatch still requires its complete destruction owner.
 
 ### Native inventory spill and retained Gold placement (2026-11-09)
@@ -1807,7 +1807,7 @@ examine-target admission through expired and earlier living epochs.
 The later selected NPC path also supports native gold before combat, through
 death and into corpse expiration. Its capacity uses the authenticated original
 stat8 calculation, and the mutable cache remains separate from source inventory
-metadata. [Source NPC gold](ORIGINAL_NPC_GOLD.md) records the bounded scope;
-the later [player corpse-loot slice](ORIGINAL_CORPSE_LOOT.md) adds actual owner
+metadata. [Source NPC gold](re/ORIGINAL_NPC_GOLD.md) records the bounded scope;
+the later [player corpse-loot slice](re/ORIGINAL_CORPSE_LOOT.md) adds actual owner
 movement, private inspection, Take and ground Pickup. Ordinary NPC equipment
 and full player combat remain incomplete.
