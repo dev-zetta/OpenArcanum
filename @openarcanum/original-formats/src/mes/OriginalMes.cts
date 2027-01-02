@@ -5,7 +5,40 @@ export const ORIGINAL_MES_LIMITS = Object.freeze({ sourceBytes: 4 * 1024 * 1024,
 const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as object
 const byteLength = Object.getOwnPropertyDescriptor(typedArray, 'byteLength')!.get!
 const set = Uint8Array.prototype.set
-const decoder = new TextDecoder('windows-1252')
+export type MesTextEncoding =
+  | 'windows-1252'
+  | 'windows-1250'
+  | 'windows-1251'
+  | 'windows-1253'
+  | 'windows-1257'
+  | 'utf-8'
+  | 'auto'
+
+const decoders = new Map<string, TextDecoder>([
+  ['windows-1252', new TextDecoder('windows-1252')],
+  ['utf-8', new TextDecoder('utf-8')],
+])
+const utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true })
+
+function getCodepageDecoder(encoding: Exclude<MesTextEncoding, 'auto'>): TextDecoder {
+  let dec = decoders.get(encoding)
+  if (!dec) {
+    dec = new TextDecoder(encoding)
+    decoders.set(encoding, dec)
+  }
+  return dec
+}
+
+function decodeMesField(slice: Uint8Array, encoding: MesTextEncoding): string {
+  if (encoding === 'auto') {
+    try {
+      return utf8FatalDecoder.decode(slice)
+    } catch {
+      return getCodepageDecoder('windows-1252').decode(slice)
+    }
+  }
+  return getCodepageDecoder(encoding).decode(slice)
+}
 
 function fail(detail: string): never {
   throw Object.assign(new Error(`Original MES: ${detail}`), { code: 'UNSUPPORTED_ORIGINAL_MES' })
@@ -21,14 +54,28 @@ function fail(detail: string): never {
  * truncation, atoi error recovery or ambiguous duplicate lookup. The returned
  * detached address table grants no source identity, VFS or execution authority;
  * callers retain and hash the complete original supplier separately. */
-export function parseOriginalMes(input: Uint8Array): ReadonlyMap<number, string> {
+export function parseOriginalMes(
+  input: Uint8Array,
+  options?: Readonly<{ encoding?: MesTextEncoding }>,
+): ReadonlyMap<number, string> {
   if (!types.isUint8Array(input)) fail('byte source required')
   const length = Reflect.apply(byteLength, input, []) as number
   if (length > ORIGINAL_MES_LIMITS.sourceBytes) fail('source exceeds4MiB')
   const bytes = new Uint8Array(length)
   Reflect.apply(set, bytes, [input])
   if (bytes.includes(0)) fail('NUL in source')
+  const encoding: MesTextEncoding = options?.encoding ?? 'windows-1252'
   let offset = 0
+  // Strip optional UTF-8 BOM when decoding UTF-8 or auto-detecting.
+  if (
+    (encoding === 'utf-8' || encoding === 'auto') &&
+    length >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf
+  ) {
+    offset = 3
+  }
   const field = (): string | null => {
     while (offset < length && bytes[offset] !== 0x7b) offset++
     if (offset === length) return null
@@ -39,7 +86,7 @@ export function parseOriginalMes(input: Uint8Array): ReadonlyMap<number, string>
       offset++
     }
     if (offset === length) fail('incomplete field')
-    const value = decoder.decode(bytes.subarray(start, offset))
+    const value = decodeMesField(bytes.subarray(start, offset), encoding)
     offset++
     return value
   }
@@ -62,7 +109,10 @@ export function parseOriginalMes(input: Uint8Array): ReadonlyMap<number, string>
  * to LF, retaining a bare CR (and pushing its following byte back). Apply this
  * before the bounded field lexer. Keep parseOriginalMes as the raw-byte API:
  * other callers may own a different stream and must not be silently changed. */
-export function parseOriginalMesTextMode(input: Uint8Array): ReadonlyMap<number, string> {
+export function parseOriginalMesTextMode(
+  input: Uint8Array,
+  options?: Readonly<{ encoding?: MesTextEncoding }>,
+): ReadonlyMap<number, string> {
   if (!types.isUint8Array(input)) fail('byte source required')
   const length = Reflect.apply(byteLength, input, []) as number
   if (length > ORIGINAL_MES_LIMITS.sourceBytes) fail('source exceeds4MiB')
@@ -73,5 +123,10 @@ export function parseOriginalMesTextMode(input: Uint8Array): ReadonlyMap<number,
     if (bytes[at] === 13 && bytes[at + 1] === 10) continue
     bytes[end++] = bytes[at]!
   }
-  return parseOriginalMes(bytes.subarray(0, end))
+  return parseOriginalMes(bytes.subarray(0, end), options)
+}
+
+/** Parse a UTF-8 localized MES file (auto-stripping BOM and normalizing CRLF). */
+export function parseUtf8Mes(input: Uint8Array): ReadonlyMap<number, string> {
+  return parseOriginalMesTextMode(input, { encoding: 'utf-8' })
 }

@@ -214,3 +214,59 @@ export function rasterizeOriginalWrittenText(
   }
   return freeze({ width, height, pixels })
 }
+
+/** UTF-8 line-wrapping measurement for localized written documents (books,
+ * notes, newspapers, telegrams) without the legacy Windows-1252 byte ceiling. */
+export function measureUtf8WrittenText(
+  text: string,
+  width: number,
+  options?: Readonly<{ charWidthPx?: number; lineHeightPx?: number }>,
+): OriginalWrittenMeasurement {
+  check(typeof text === 'string' && text.length <= 20000 && !text.includes('\0'), 'bounded NUL-free text required')
+  check(Number.isInteger(width) && width > 0 && width <= 8192, 'bounded positive wrap width required')
+  const charWidth = Math.max(4, Math.round(options?.charWidthPx ?? 7))
+  const lineHeight = Math.max(8, Math.round(options?.lineHeightPx ?? 14))
+  const lines: OriginalWrittenLine[] = []
+  let start = 0
+  while (start < text.length) {
+    let count = 0
+    let pixels = 0
+    let breakpoint = -1
+    let breakWidth = 0
+    while (start + count < text.length) {
+      const ch = text[start + count]!
+      if (ch === '\n') break
+      const adv = ch === '\t' ? charWidth * 3 : charWidth
+      if (ch === ' ') {
+        breakpoint = count
+        breakWidth = pixels
+      }
+      if (pixels + adv > width) {
+        if (breakpoint >= 0) {
+          count = breakpoint
+          pixels = breakWidth
+        } else if (count === 0) {
+          count = 1
+          pixels = adv
+        }
+        break
+      }
+      pixels += adv
+      if (ch === '-') {
+        breakpoint = count + 1
+        breakWidth = pixels
+      }
+      count++
+    }
+    lines.push(freeze({ start, count, width: pixels }))
+    start += count
+    if (text[start] === '\n' || text[start] === ' ') start++
+  }
+  if (lines.length === 0) lines.push(freeze({ start: 0, count: 0, width: 0 }))
+  return freeze({
+    height: lines.length * lineHeight,
+    lineHeight,
+    failed: false,
+    lines: freeze(lines),
+  })
+}

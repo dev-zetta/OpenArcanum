@@ -33,6 +33,14 @@ export interface OriginalPcDialogueRecord extends DialogueRecord {
   readonly conditions: string
 }
 export type OriginalDialogueRecord = OriginalNpcDialogueRecord | OriginalPcDialogueRecord
+export type DialogueTextEncoding =
+  | 'windows-1252'
+  | 'windows-1250'
+  | 'windows-1251'
+  | 'windows-1253'
+  | 'windows-1257'
+  | 'utf-8'
+
 export interface OriginalDialogue {
   readonly format: 'openarcanum-original-dialogue'
   readonly version: 1
@@ -40,7 +48,7 @@ export interface OriginalDialogue {
   readonly sourceEntry: string
   readonly sourceProfile: string
   readonly sha256: string
-  readonly encoding: 'windows-1252'
+  readonly encoding: DialogueTextEncoding
   /** Original loader sorts by numeric ID. Physical positions remain in source. */
   readonly records: readonly OriginalDialogueRecord[]
 }
@@ -49,6 +57,7 @@ export interface OriginalDialogueOptions {
   /** Explicit compatibility profile, not inferred from the file's friendly name. */
   readonly sourceProfile: string
   readonly expectedSha256?: string
+  readonly encoding?: DialogueTextEncoding
 }
 export type OriginalDialogueTarget =
   | { readonly kind: 'dialogue-line'; readonly line: number }
@@ -82,7 +91,18 @@ export const ORIGINAL_DIALOGUE_LIMITS = Object.freeze({
   maxRecords: 100000,
 })
 const maximumInteger = 0x7fffffff
-const decoder = new TextDecoder('windows-1252')
+const dialogueDecoders = new Map<DialogueTextEncoding, TextDecoder>([
+  ['windows-1252', new TextDecoder('windows-1252')],
+])
+function decodeDialogueBytes(bytes: Uint8Array, encoding: DialogueTextEncoding): string {
+  let dec = dialogueDecoders.get(encoding)
+  if (!dec) {
+    dec = new TextDecoder(encoding)
+    dialogueDecoders.set(encoding, dec)
+  }
+  const text = dec.decode(bytes)
+  return encoding === 'utf-8' && text.startsWith('\uFEFF') ? text.slice(1) : text
+}
 const initialLocation: DialogueSourceLocation = Object.freeze({ offset: 0, line: 1, column: 1 })
 const plainRecord = (value: unknown): value is Record<string, unknown> =>
   !!value &&
@@ -123,11 +143,21 @@ export function parseOriginalDialogue(input: Uint8Array, options: OriginalDialog
   ): never => {
     throw new OriginalDialogueError(code, message, sourceEntry, location, recordId, fieldIndex)
   }
+  const validEncodings = new Set<string>([
+    'windows-1252',
+    'windows-1250',
+    'windows-1251',
+    'windows-1253',
+    'windows-1257',
+    'utf-8',
+  ])
   if (
     !plainRecord(options) ||
     !Object.hasOwn(options, 'sourceEntry') ||
     !Object.hasOwn(options, 'sourceProfile') ||
-    Reflect.ownKeys(options).some(key => !['sourceEntry', 'sourceProfile', 'expectedSha256'].includes(String(key))) ||
+    Reflect.ownKeys(options).some(
+      key => !['sourceEntry', 'sourceProfile', 'expectedSha256', 'encoding'].includes(String(key)),
+    ) ||
     typeof options.sourceEntry !== 'string' ||
     !options.sourceEntry.length ||
     options.sourceEntry.length > 1024 ||
@@ -136,7 +166,8 @@ export function parseOriginalDialogue(input: Uint8Array, options: OriginalDialog
     typeof options.sourceProfile !== 'string' ||
     !/^[a-z][a-z0-9._:-]{0,127}$/.test(options.sourceProfile) ||
     (options.expectedSha256 !== undefined &&
-      (typeof options.expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.expectedSha256)))
+      (typeof options.expectedSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.expectedSha256))) ||
+    (options.encoding !== undefined && (typeof options.encoding !== 'string' || !validEncodings.has(options.encoding)))
   ) {
     return fail('INVALID_SOURCE', 'Declare a relative DLG entry, source profile and optional lowercase SHA-256')
   }
@@ -154,7 +185,8 @@ export function parseOriginalDialogue(input: Uint8Array, options: OriginalDialog
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   if (options.expectedSha256 !== undefined && options.expectedSha256 !== sha256)
     return fail('HASH_MISMATCH', 'DLG bytes differ from their declared source hash')
-  const text = decoder.decode(bytes)
+  const resolvedEncoding: DialogueTextEncoding = options.encoding ?? 'windows-1252'
+  const text = decodeDialogueBytes(bytes, resolvedEncoding)
   let offset = 0,
     line = 1,
     column = 1
@@ -263,7 +295,7 @@ export function parseOriginalDialogue(input: Uint8Array, options: OriginalDialog
     sourceEntry,
     sourceProfile: options.sourceProfile,
     sha256,
-    encoding: 'windows-1252',
+    encoding: resolvedEncoding,
     records: Object.freeze(records.sort((left, right) => left.id - right.id)),
   })
 }

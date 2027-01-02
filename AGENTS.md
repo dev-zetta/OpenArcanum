@@ -124,6 +124,22 @@
     dialogue, and overlays) to catch visual defects before declaring done.
   - Keep all captured PNGs and audit notes inside ignored
     `local-data/research/<date>-<topic>/`.
+
+# UI Localization (i18n) Parity
+
+- **Never hardcode user-facing UI strings:** Every new or edited label, button,
+  tab, modal title, help text, or cyclic option value in Ember templates
+  (`app/pods/**/*.hbs`) or GUI renderers (`app/lib/gui-bridge/**`) must go
+  through `t(...)` / `translateOptionValue(...)` in `app/lib/i18n.ts` and react
+  immediately to `onLocaleChange(...)` (keeping canonical English values
+  internally where gameplay or persistence logic compares them).
+- **Keep all 24 EU locales complete:** Whenever adding a key to
+  `app/lib/locales/en.json`, add matching translations to all 24
+  `app/lib/locales/*.json` files and verify `ember-electron/ui-locales-completeness.test.cts`.
+- **Visually verify live language switching:** When modifying menus, Options,
+  or HUD text, switch the language live to a non-English locale with diacritics
+  (e.g., `Čeština`) and inspect the rendered screenshot for immediate updates,
+  font glyph rendering, and zero text clipping or overflow.
 - **Validate against the original game side-by-side:** For every UI surface,
   visual effect, or gameplay mechanic being implemented or fixed, capture the
   matching state in the Wine 11.0 Oracle (`scripts/oracle/oracle.py capture` /

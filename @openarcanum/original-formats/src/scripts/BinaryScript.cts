@@ -30,7 +30,26 @@ export interface OriginalScript {
 }
 export const digest = (bytes: import('node:crypto').BinaryLike): string =>
   createHash('sha256').update(bytes).digest('hex')
+export type LegacyTextEncoding =
+  | 'windows-1252'
+  | 'windows-1250'
+  | 'windows-1251'
+  | 'windows-1253'
+  | 'windows-1257'
+  | 'utf-8'
+
 const decoder = new TextDecoder('windows-1252')
+const codepageDecoders = new Map<LegacyTextEncoding, TextDecoder>([['windows-1252', decoder]])
+
+function decodeText(input: Uint8Array, encoding: LegacyTextEncoding = 'windows-1252'): string {
+  let dec = codepageDecoders.get(encoding)
+  if (!dec) {
+    dec = new TextDecoder(encoding)
+    codepageDecoders.set(encoding, dec)
+  }
+  const text = dec.decode(input)
+  return encoding === 'utf-8' && text.startsWith('\uFEFF') ? text.slice(1) : text
+}
 
 /** Retail SCR has no magic: 8-byte attachment defaults, 56-byte file header,
  * then 132-byte condition/true-action/false-action rows. The serialized pointer
@@ -99,8 +118,8 @@ export interface MesRecord {
   id: number
   text: string
 }
-export function parseMes(input: Uint8Array | string): MesRecord[] {
-  const text = typeof input === 'string' ? input : decoder.decode(input)
+export function parseMes(input: Uint8Array | string, encoding: LegacyTextEncoding = 'windows-1252'): MesRecord[] {
+  const text = typeof input === 'string' ? input : decodeText(input, encoding)
   // Comments are stripped outside braces so URLs/quoted text in values survive.
   const records: MesRecord[] = []
   const pattern = /\{(\d+)\}\s*\{([^{}]*)\}|\/\/[^\r\n]*/g
@@ -120,8 +139,12 @@ export interface DialogueIndex {
 }
 /** DLG remains a separate language; this indexes its conditions/effects without
  * claiming that conversion of SCR implements original conversations. */
-export function indexDialogue(input: Uint8Array, sourceEntry: string): DialogueIndex {
-  const text = decoder.decode(input),
+export function indexDialogue(
+  input: Uint8Array,
+  sourceEntry: string,
+  encoding: LegacyTextEncoding = 'windows-1252',
+): DialogueIndex {
+  const text = decodeText(input, encoding),
     lineNumbers: number[] = [],
     dependencyText: DialogueIndex['dependencyText'] = [],
     diagnostics: string[] = []

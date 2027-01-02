@@ -24,6 +24,7 @@ interface FontData {
   disposed: boolean
   glyphs: Glyph[] | null
   palette: Uint32Array | null
+  utf8Rasterize?: ((text: string, style: number) => OriginalTextBubbleRaster) | null
 }
 const fonts = new WeakMap<OriginalTextBubbleBitmapFont, FontData>()
 const invalid = (why: string): never => {
@@ -104,8 +105,151 @@ export function createOriginalTextBubbleFont229(raw: Uint8Array): OriginalTextBu
     sourceHash: ORIGINAL_TEXT_BUBBLE_FONT229_SHA256,
   })
 }
+
+export interface Utf8TextBubbleFontOptions {
+  readonly fontFamily?: string
+  readonly fontSizePx?: number
+  readonly lineHeightPx?: number
+}
+
+/** Pan-European UTF-8 Canvas2D rasterizer implementing OriginalTextBubbleBitmapFont.
+ * Renders arbitrary Unicode (Latin-Ext, Greek, Cyrillic, etc.) into the same
+ * 200x200 RGBA8 buffer with centered word-wrap, 1px drop shadow, and native
+ * ORIGINAL_TEXT_BUBBLE_RGB palette colors. */
+export function createUtf8TextBubbleFont(options: Utf8TextBubbleFontOptions = {}): OriginalTextBubbleBitmapFont {
+  const fontFamily = options.fontFamily ?? '"OA Sans", "Noto Sans", system-ui, sans-serif'
+  const fontSizePx = Math.max(8, Math.min(24, Math.round(options.fontSizePx ?? 12)))
+  const lineHeightPx = Math.max(fontSizePx + 1, Math.min(32, Math.round(options.lineHeightPx ?? fontSizePx + 2)))
+  const fontSpec = `600 ${fontSizePx}px ${fontFamily}`
+
+  const canvas =
+    typeof document !== 'undefined'
+      ? document.createElement('canvas')
+      : typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(200, 200)
+        : null
+  if (canvas) {
+    canvas.width = 200
+    canvas.height = 200
+  }
+  const ctx = canvas ? (canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null) : null
+
+  const utf8Rasterize = (text: string, style: number): OriginalTextBubbleRaster => {
+    if (
+      typeof text !== 'string' ||
+      text.length < 1 ||
+      text.length > 4096 ||
+      !Number.isInteger(style) ||
+      style < 0 ||
+      style > 3
+    ) {
+      return invalid('text or style is unsupported')
+    }
+    const maxWidth = 196
+    const measure = (segment: string): number =>
+      ctx ? ctx.measureText(segment).width : segment.length * Math.round(fontSizePx * 0.56)
+
+    if (ctx) {
+      ctx.font = fontSpec
+      ctx.textBaseline = 'top'
+      ctx.textAlign = 'left'
+    }
+
+    const lines: string[] = []
+    for (const rawLine of text.split('\n')) {
+      const words = rawLine.split(/\s+/).filter(Boolean)
+      if (words.length === 0) {
+        lines.push('')
+        continue
+      }
+      let current = ''
+      for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word
+        if (!current || measure(candidate) <= maxWidth) {
+          current = candidate
+        } else {
+          lines.push(current)
+          current = word
+        }
+      }
+      if (current) lines.push(current)
+    }
+
+    const visibleLines = lines.slice(0, Math.max(1, Math.floor(198 / lineHeightPx)))
+    const rgb = ORIGINAL_TEXT_BUBBLE_RGB[style] ?? [255, 255, 255]
+    let minX = 200
+    let maxW = 0
+    let maxY = 0
+
+    if (ctx) {
+      ctx.clearRect(0, 0, 200, 200)
+      ctx.font = fontSpec
+      ctx.textBaseline = 'top'
+      ctx.textAlign = 'left'
+      for (let i = 0; i < visibleLines.length; i++) {
+        const lineText = visibleLines[i]!
+        const lineW = Math.min(198, Math.ceil(measure(lineText)))
+        const left = Math.max(1, Math.trunc((200 - lineW) / 2))
+        const top = i * lineHeightPx
+        minX = Math.min(minX, left)
+        maxW = Math.max(maxW, lineW)
+        maxY = top + lineHeightPx
+        ctx.fillStyle = 'rgb(10, 10, 10)'
+        ctx.fillText(lineText, left + 1, top + 1, 198)
+        ctx.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+        ctx.fillText(lineText, left, top, 198)
+      }
+      const img = ctx.getImageData(0, 0, 200, 200)
+      return Object.freeze({
+        pixels: new Uint8Array(img.data.buffer.slice(0)),
+        content: Object.freeze({
+          x: minX < 200 ? minX : 0,
+          y: 0,
+          width: Math.min(200, maxW + 2),
+          height: Math.min(200, maxY + 2),
+        }),
+      })
+    }
+
+    // Headless fallback when no Canvas2D is present (e.g. Node unit tests)
+    for (let i = 0; i < visibleLines.length; i++) {
+      const lineW = Math.min(198, Math.ceil(measure(visibleLines[i]!)))
+      const left = Math.max(1, Math.trunc((200 - lineW) / 2))
+      minX = Math.min(minX, left)
+      maxW = Math.max(maxW, lineW)
+      maxY = (i + 1) * lineHeightPx
+    }
+    return Object.freeze({
+      pixels: new Uint8Array(200 * 200 * 4),
+      content: Object.freeze({
+        x: minX < 200 ? minX : 0,
+        y: 0,
+        width: Math.min(200, maxW + 2),
+        height: Math.min(200, maxY + 2),
+      }),
+    })
+  }
+
+  const data: FontData = { disposed: false, glyphs: null, palette: null, utf8Rasterize }
+  const font: OriginalTextBubbleBitmapFont = Object.freeze({
+    sourceHash: '0'.repeat(64),
+    rasterize(text: string, style: number) {
+      return rasterize(data, text, style)
+    },
+    dispose() {
+      if (!data.disposed) {
+        data.disposed = true
+        data.utf8Rasterize = null
+      }
+    },
+  })
+  fonts.set(font, data)
+  return font
+}
 function rasterize(data: FontData, text: string, style: number): OriginalTextBubbleRaster {
-  if (data.disposed || !data.glyphs || !data.palette) return invalid('font retired')
+  if (data.disposed) return invalid('font retired')
+  if (data.utf8Rasterize) return data.utf8Rasterize(text, style)
+  if (!data.glyphs || !data.palette) return invalid('font retired')
   if (
     typeof text !== 'string' ||
     text.length < 1 ||
