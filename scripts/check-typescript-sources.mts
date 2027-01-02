@@ -66,13 +66,18 @@ const compiler = JSON.parse(await fs.readFile(path.join(root, 'node_modules/type
   version: string
 }
 if (!compiler.version.startsWith('7.')) violations.push(`Expected TypeScript 7, received ${compiler.version}`)
-for (const filename of await fs.readdir(root)) {
-  if (!/^tsconfig.*\.json$/.test(filename)) continue
-  const config = JSON.parse(await fs.readFile(path.join(root, filename), 'utf8')) as {
+const tsconfigPaths = [
+  'tsconfig.json',
+  ...(await fs.readdir(path.join(root, 'config/tsconfig')))
+    .filter(filename => /^tsconfig.*\.json$/.test(filename))
+    .map(filename => `config/tsconfig/${filename}`),
+]
+for (const relPath of tsconfigPaths) {
+  const config = JSON.parse(await fs.readFile(path.join(root, relPath), 'utf8')) as {
     compilerOptions?: { allowJs?: boolean; checkJs?: boolean }
   }
   if (config.compilerOptions?.allowJs || config.compilerOptions?.checkJs)
-    violations.push(`${filename}: JavaScript compilation enabled`)
+    violations.push(`${relPath}: JavaScript compilation enabled`)
 }
 if (violations.length) throw new Error(violations.join('\n'))
 console.log(

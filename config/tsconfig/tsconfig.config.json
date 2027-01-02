@@ -4,10 +4,14 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
-    "types": ["node"],
-    "rootDir": ".",
-    "outDir": "dist-config",
+    "types": [
+      "node"
+    ],
+    "rootDir": "../..",
+    "outDir": "../../dist-config",
     "sourceMap": true
   },
-  "include": ["config/*.cts"]
+  "include": [
+    "../../config/*.cts"
+  ]
 }
