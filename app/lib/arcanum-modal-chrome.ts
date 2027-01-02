@@ -84,6 +84,7 @@ function sliceBrassFiligreeToDataUrl(
   sy: number,
   sw: number,
   sh: number,
+  mirrorX = false,
 ): string | null {
   if (typeof document === 'undefined' || img.naturalWidth < sx + sw || img.naturalHeight < sy + sh) {
     return null
@@ -94,7 +95,15 @@ function sliceBrassFiligreeToDataUrl(
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+  if (mirrorX) {
+    ctx.save()
+    ctx.translate(sw, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+    ctx.restore()
+  } else {
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+  }
 
   try {
     const imgData = ctx.getImageData(0, 0, sw, sh)
@@ -201,13 +210,12 @@ export function ensureArcanumModalChrome(): Promise<void> {
 
     if (createRoom) {
       // Transparent-keyed Art Nouveau brass filigree corners from mpcreatechatroombackground.png (286x394).
-      // Top rails sit at y=12..15, left rail at x=13..17, right rail at x=267..271, bottom rail at y=359..362.
-      const w = createRoom.naturalWidth
+      // Mirror the left corners horizontally for the right corners so all four corners align symmetrically.
       const h = createRoom.naturalHeight
-      const ul = sliceBrassFiligreeToDataUrl(createRoom, 3, 11, 38, 46)
-      const ur = sliceBrassFiligreeToDataUrl(createRoom, w - 41, 11, 38, 46)
-      const ll = sliceBrassFiligreeToDataUrl(createRoom, 8, h - 64, 34, 36)
-      const lr = sliceBrassFiligreeToDataUrl(createRoom, w - 42, h - 64, 34, 36)
+      const ul = sliceBrassFiligreeToDataUrl(createRoom, 3, 11, 38, 46, false)
+      const ur = sliceBrassFiligreeToDataUrl(createRoom, 3, 11, 38, 46, true)
+      const ll = sliceBrassFiligreeToDataUrl(createRoom, 8, h - 64, 34, 36, false)
+      const lr = sliceBrassFiligreeToDataUrl(createRoom, 8, h - 64, 34, 36, true)
       if (ul) root.style.setProperty('--oa-arcanum-corner-ul', `url("${ul}")`)
       if (ur) root.style.setProperty('--oa-arcanum-corner-ur', `url("${ur}")`)
       if (ll) root.style.setProperty('--oa-arcanum-corner-ll', `url("${ll}")`)

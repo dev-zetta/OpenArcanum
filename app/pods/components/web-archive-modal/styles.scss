@@ -80,7 +80,7 @@ dialog.oa-webarchive-dialog.is-maximized .oa-webarchive-shell {
     width: 34px;
     height: 36px;
     background-size: 34px 36px;
-    bottom: -5px;
+    bottom: -6px;
     left: -8px;
     background-image: var(--oa-arcanum-corner-ll, none);
   }
@@ -88,7 +88,7 @@ dialog.oa-webarchive-dialog.is-maximized .oa-webarchive-shell {
     width: 34px;
     height: 36px;
     background-size: 34px 36px;
-    bottom: -5px;
+    bottom: -6px;
     right: -8px;
     background-image: var(--oa-arcanum-corner-lr, none);
   }
@@ -108,10 +108,34 @@ dialog.oa-webarchive-dialog.is-maximized .oa-webarchive-shell {
   background-repeat: repeat;
   background-position: 0 0;
   image-rendering: pixelated;
-  border: 3px solid #8c6c34;
+  border-top: 3px solid #8c6c34;
+  border-bottom: 3px solid #8c6c34;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
   box-shadow:
     inset 0 0 0 1px #0d0906,
     inset 0 2px 12px rgba(0, 0, 0, 0.72);
+
+  // Draw left & right vertical brass rails stopping cleanly where the bottom Art Nouveau S-scrolls curve inward
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 13px;
+    width: 3px;
+    background: #8c6c34;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  &::before {
+    left: -3px;
+  }
+
+  &::after {
+    right: -3px;
+  }
 }
 
 .oa-webarchive-titlebar {
