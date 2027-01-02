@@ -12,6 +12,7 @@ import type GuiWidget from '../../../pods/components/gui-widget/component'
 import type GuiButton from '../../../pods/components/gui-button/component'
 import type GuiPropertyGauge from '../../../pods/components/gui-property-gauge/component'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { t } from '../../i18n'
 import { preloadDynamicIconUrls } from '../../ui-sprite-cache'
 import {
   arcanumXpProgress,
@@ -186,8 +187,12 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   b.client.listenUI('oa:ui:toggleHudCollapse', () => {
     b.hudCollapsed = !b.hudCollapsed
     document.body.classList.toggle('oa-hud-collapsed', b.hudCollapsed)
+  })
+  b.client.listenUI('oa:ui:toggleFollowerStack', () => {
+    b.followersCollapsed = !b.followersCollapsed
     const btn = b.client.guiManager.findWidget('bottomWin.collapseTabBtn')
-    btn?.setSprite(b.hudCollapsed ? 'FollowerArrowUp' : 'FollowerArrowDwn')
+    btn?.setSprite(b.followersCollapsed ? 'FollowerArrowUp' : 'FollowerArrowDwn')
+    b.scheduleSync(0)
   })
   b.client.listenUI('oa:ui:useActiveSkill', (skillAction: unknown) => {
     if (typeof skillAction !== 'string') return
@@ -239,7 +244,7 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
 
   // Character Sheet Stat / Skill / Tab Events
   b.client.listenUI('oa:ui:charMainTabChanged', (tabId: unknown) => {
-    if (tabId === 'skillsTab' || tabId === 'disciplinesTab' || tabId === 'spellsTab') {
+    if (tabId === 'skillsTab' || tabId === 'disciplinesTab' || tabId === 'spellsTab' || tabId === 'schemeTab') {
       b.selectedCharMainTab = tabId
       b.scheduleSync(0)
     }
@@ -315,8 +320,9 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
     }
   })
 
-  // Inventory & Loot Events
+  // Inventory, Loot & Barter Events
   b.client.listenUI('oa:ui:inventorySort', () => {
+    b.inventoryAutoSort = true
     b.pushLog('Sorted backpack items.')
     b.scheduleSync(0)
   })
@@ -327,12 +333,36 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   })
   b.client.listenUI('oa:ui:inventoryDrop', () => {
     if (b.selectedInventoryItemId) {
-      void b.client.dropItem(b.selectedInventoryItemId, 1)
-      b.pushLog('Dropped item at feet.')
+      void b.dropInventoryItemToGround(b.selectedInventoryItemId)
     }
   })
   b.client.listenUI('oa:ui:lootTakeAll', () => {
     void b.lootCurrentContainer('take-all')
+  })
+  b.client.listenUI('oa:ui:lootScroll', (delta: unknown) => {
+    const step = typeof delta === 'number' ? delta : 1
+    b.lootScrollRow = Math.max(0, b.lootScrollRow + step)
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:barterScroll', (delta: unknown) => {
+    const step = typeof delta === 'number' ? delta : 1
+    b.barterScrollRow = Math.max(0, b.barterScrollRow + step)
+    b.scheduleSync(0)
+  })
+  b.client.listenUI('oa:ui:barterAccept', () => {
+    const selId = b.selectedInventoryItemId
+    if (selId) {
+      if (b.activeRetailMerchant) {
+        void b.barterRetailMerchant('sell', selId)
+        return
+      }
+      const sell = b.latestMerchant?.sellOffers?.find(o => o.itemId === selId)
+      if (sell && b.client.sellMerchant) {
+        void b.client.sellMerchant(sell.offerId)
+        return
+      }
+    }
+    b.pushLog('Select an item in your backpack or click a merchant item to trade.')
   })
 
   // Logbook Events
@@ -401,6 +431,7 @@ export function bindUiEvents(b: AuthoritativeGuiBridge): void {
   // Map Events
   b.client.listenUI('oa:ui:mapSetZoomMode', (mode: unknown) => {
     if (mode === 'zoomed' || mode === 'whole') {
+      b.mapViewMode = 'world'
       b.mapZoomMode = mode
       b.scheduleSync(0)
     }
@@ -872,56 +903,56 @@ export function syncWindowChrome(b: AuthoritativeGuiBridge, mgr: GameClient['gui
     portholeSpec = { left: 12, top: 10, bezelSprite: 'charpcc' }
     const baseSheetTitle =
       b.selectedCharMainTab === 'spellsTab'
-        ? 'Magickal Colleges'
+        ? t('win.magickalColleges')
         : b.selectedCharMainTab === 'disciplinesTab'
-          ? 'Technological Disciplines'
-          : 'Character Sheet'
+          ? t('win.techDisciplines')
+          : t('win.characterSheet')
     title = b.inspectedCompanionName ? `${b.inspectedCompanionName} — ${baseSheetTitle}` : baseSheetTitle
   } else if (win === 'inventory') {
     sizeMode = '400'
     portholeSpec = { left: 11, top: 9, bezelSprite: 'lnspapr' }
     title = b.inspectedCompanionName
-      ? `${b.inspectedCompanionName} — Inventory & Gear`
-      : 'Inventory & Equipment'
+      ? `${b.inspectedCompanionName} — ${t('win.inventoryGear')}`
+      : t('win.inventory')
   } else if (win === 'loot') {
     sizeMode = '400'
     portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsloot' }
-    title = 'Container & Inventory'
+    title = t('win.container')
   } else if (win === 'merchant') {
     sizeMode = '400'
     portholeSpec = { left: 16, top: 17, bezelSprite: 'lnsbart' }
-    title = 'Merchant Barter'
+    title = t('win.merchantBarter')
   } else if (win === 'records') {
     sizeMode = '400'
     portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
-    title = 'Logbook'
+    title = t('win.logbook')
   } else if (win === 'schematics') {
     sizeMode = '400'
     portholeSpec = { left: 50, top: 26, bezelSprite: 'schmpclens' }
-    title = 'Technological Schematics'
+    title = t('win.schematics')
   } else if (win === 'overland') {
     sizeMode = '400'
     portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
-    title = b.mapViewMode === 'local' ? 'Local Town Map' : 'World Map'
+    title = b.mapViewMode === 'local' ? t('win.localTownMap') : t('win.worldMap')
   } else if (win === 'written') {
     sizeMode = '400'
     portholeSpec = { left: 25, top: 24, bezelSprite: 'pcwincvr' }
-    const rawTitle = b.activeWrittenDoc.title || 'Written Document'
+    const rawTitle = b.activeWrittenDoc.title || t('win.writtenDocument')
     const baseTitle = (rawTitle.split(/\s*[—–]\s*/)[0] ?? rawTitle).trim()
     title = baseTitle.length <= 30 ? baseTitle : `${baseTitle.slice(0, 27).replace(/\s+\S*$/, '')}…`
   } else if (win === 'options') {
     sizeMode = '600'
-    title = 'Game Options'
+    title = t('win.gameOptions')
   } else if (win === 'saves') {
     sizeMode = '600'
-    portholeSpec = { left: 84, top: 51, bezelSprite: 'saveloadpclens' }
-    title = b.saveLoadMode === 'load' ? 'Load Game' : 'Save Game'
+    portholeSpec = null
+    title = b.saveLoadMode === 'load' ? t('win.loadGame') : t('win.saveGame')
   } else if (win === 'party') {
     sizeMode = '600'
-    title = 'Multiplayer Co-op Party'
+    title = t('win.coopParty')
   } else if (win === 'audio') {
     sizeMode = '600'
-    title = 'Steampunk & Arcane Audio Mixer'
+    title = t('win.audioMixer')
   } else if (win === 'pause') {
     sizeMode = '600'
     title = ''
@@ -1314,7 +1345,16 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
         }
       </div>`)
     }
-    folHost.style.display = cards.length > 0 && b.activeWindow === 'none' ? 'flex' : 'none'
+    const collapseTab = mgr.findWidget('bottomWin.collapseTabBtn')
+    if (collapseTab) {
+      if (cards.length > 0 && b.activeWindow === 'none') {
+        collapseTab.setSprite(b.followersCollapsed ? 'FollowerArrowUp' : 'FollowerArrowDwn')
+        collapseTab.show()
+      } else {
+        collapseTab.hide()
+      }
+    }
+    folHost.style.display = cards.length > 0 && !b.followersCollapsed && b.activeWindow === 'none' ? 'flex' : 'none'
     setOverlayHtml(folHost, cards.join(''), () => {
       folHost.querySelectorAll<HTMLButtonElement>('[data-comp-menu]').forEach(btn => {
         btn.onclick = e => {
@@ -1555,6 +1595,20 @@ export function syncBottomBar(b: AuthoritativeGuiBridge,
       })
     })
   }
+
+  // Sync active drum button frames on IntBotom (SkillsButton, SpellsButton, SchematicsButton)
+  if (b.activeBottomDrum === 'schematicsPanel') {
+    b.switchBottomDrum('dialogPanel')
+  }
+  ;(mgr.findWidget('bottomWin.skillsBtn') as GuiButton | undefined)?.setActiveState(
+    b.activeBottomDrum === 'skillsPanel',
+  )
+  ;(mgr.findWidget('bottomWin.spellBtn') as GuiButton | undefined)?.setActiveState(
+    b.activeBottomDrum === 'spellsPanel',
+  )
+  ;(mgr.findWidget('bottomWin.schemaBtn') as GuiButton | undefined)?.setActiveState(
+    b.activeWindow === 'schematics',
+  )
 
   // Render active rotating 410x107 bottom drum content
   if (b.activeBottomDrum === 'dialogPanel') {
@@ -1822,19 +1876,36 @@ export function renderDialogDrum(b: AuthoritativeGuiBridge, bottomWin: GuiWidget
       b.resolveNpcPortraitUrl(retailDlg.npcName, '') ??
       b.resolveNpcPortraitUrl(retailDlg.npcName, 'hum1') ??
       'asset://gui/portraits/hum1.png'
-    drumHost.innerHTML = `
-      <div class="oa-drum-npc-status" data-arcanum-dialogue-target="true">
-        ${dlgPortraitUrl ? `<div class="oa-drum-npc-portrait"><img src="${escapeHtml(dlgPortraitUrl)}" alt="${escapeHtml(retailDlg.npcName)}" /></div>` : ''}
-        <div class="oa-drum-npc-title">${renderBitmapTextHtml(b.client.guiManager, 'morph15font', retailDlg.npcName, { color: '#ffffff' })}</div>
-        <div class="oa-drum-npc-meta">
-          <span>Reaction: ${retailDlg.reaction} (${reactLabel})</span>
-          <span>Level: ${retailDlg.level}</span>
-        </div>
-        <div class="oa-drum-npc-bars">
-          <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--hp"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--hp">100%</span></div>
-          <div class="oa-drum-npc-bar-row"><div class="oa-drum-npc-bar oa-drum-npc-bar--ft"></div><span class="oa-drum-npc-pct oa-drum-npc-pct--ft">100%</span></div>
-        </div>
-      </div>`
+    // Populate dialogPanel's native sprite widgets directly so DialogueWindow.png's gold border,
+    // unclipped 64x64 portrait socket, and beveled MesHealthBar*/MesFatigueBar* sprites render 1:1!
+    for (const barId of [
+      'healthBarBg2',
+      'healthBarFill2',
+      'fatigueBarBg2',
+      'fatigueBarFill2',
+      'level',
+      'healthPoints2',
+      'fatiguePoints2',
+    ]) {
+      mgr.findWidget(`dialogPanel.${barId}`)?.show()
+    }
+    mgr.findWidget('dialogPanel.name')?.setValue(retailDlg.npcName)
+    mgr.findWidget('dialogPanel.reaction')?.setValue(`Reaction: ${retailDlg.reaction} (${reactLabel})`)
+    mgr.findWidget('dialogPanel.level')?.setValue(`Level: ${retailDlg.level}`)
+    mgr.findWidget('dialogPanel.healthPoints2')?.setValue('100%')
+    mgr.findWidget('dialogPanel.fatiguePoints2')?.setValue('100%')
+    const hpFillEl = mgr.findWidget('dialogPanel.healthBarFill2')?.element
+    if (hpFillEl instanceof HTMLElement) hpFillEl.style.width = '235px'
+    const ftFillEl = mgr.findWidget('dialogPanel.fatigueBarFill2')?.element
+    if (ftFillEl instanceof HTMLElement) ftFillEl.style.width = '235px'
+    const iconWidget = mgr.findWidget('dialogPanel.currentIcon')
+    if (dlgPortraitUrl && iconWidget?.element instanceof HTMLElement) {
+      iconWidget.element.style.backgroundImage = `url("${encodeURI(dlgPortraitUrl)}")`
+      iconWidget.element.style.backgroundSize = '64px 64px'
+      iconWidget.element.style.backgroundRepeat = 'no-repeat'
+      iconWidget.element.style.backgroundPosition = '0px 0px'
+    }
+    drumHost.innerHTML = `<div data-arcanum-dialogue-target="true" style="display:none"></div>`
     floatDlgHost.style.display = 'block'
     floatDlgHost.setAttribute('data-arcanum-window', 'dialogue')
     // Project speaking NPC's head in world view so NPC speech floats centered overhead
@@ -2157,9 +2228,11 @@ export function renderSkillsDrum(b: AuthoritativeGuiBridge): void {
   if (!host) return
   host.innerHTML = `<div class="oa-drum-caption-box">${escapeHtml(b.hoveredDrumCaption)}</div>`
   const btnMap: ReadonlyArray<readonly [string, string, string]> = [
-    ['prowlSkillBtn', 'prowl', 'Prowl'],
+    ['pickLockSkillBtn', 'lockpick', 'Pick Locks'],
     ['pickPocketSkillBtn', 'pickpocket', 'Pick Pocket'],
+    ['prowlSkillBtn', 'prowl', 'Prowl'],
     ['trapsSkillBtn', 'spot-traps', 'Spot & Disarm Traps'],
+    ['healSkillBtn', 'heal', 'Heal'],
     ['repairSkillBtn', 'repair', 'Repair'],
   ]
   for (const [wid, skillId, label] of btnMap) {
@@ -2258,7 +2331,7 @@ export function renderSpellsDrum(b: AuthoritativeGuiBridge): void {
     const runeUrl = runeSprite?.url ?? null
     const frame = runeSprite?.getFrame(isSelected ? 1 : 0)
     const colLabel = colId.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
-    return `<button type="button" class="oa-spellro-college${isSelected ? ' is-selected' : ''}${hasKnownInCol ? ' has-known' : ''}" data-drum-col="${colId}" data-drum-cap="${escapeHtml(colLabel)}" style="left:${5 + idx * 25}px;top:6px;${runeUrl && (hasKnownInCol || isSelected) ? `background-image:url('${escapeHtml(runeUrl)}');background-position:-${frame?.left ?? 0}px -${frame?.top ?? 0}px` : ''}" title="${escapeHtml(colLabel)}"></button>`
+    return `<button type="button" class="oa-spellro-college${isSelected ? ' is-selected' : ''}${hasKnownInCol ? ' has-known' : ''}" data-drum-col="${colId}" data-drum-cap="${escapeHtml(colLabel)}" style="left:${5 + idx * 25}px;top:6px;${runeUrl && hasKnownInCol ? `background-image:url('${escapeHtml(runeUrl)}');background-position:-${frame?.left ?? 0}px -${frame?.top ?? 0}px` : ''}" title="${escapeHtml(colLabel)}"></button>`
   }).join('')
 
   const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === b.selectedCollege)

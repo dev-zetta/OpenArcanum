@@ -3,6 +3,7 @@ import { ArcanumHudController } from '@openarcanum/agate/browser'
 import type GuiButton from '../../../pods/components/gui-button/component'
 import type { GameClient, ItemRow, JournalState } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { t } from '../../i18n'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
 import {
   getLoadedArchiveLoreSync,
@@ -90,6 +91,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
 
   let leftPageHtml = ''
   let rightPageHtml = ''
+  let maxSpreadIndex = 0
 
   switch (ctx.selectedBookTab) {
     case 'Quest': {
@@ -178,7 +180,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
             ? botchedQuests
             : activeQuests
 
-      const pageOffset = Math.max(0, ctx.state.bookPageIndex) * 6
+      maxSpreadIndex = leftList.length > 0 ? Math.max(0, Math.ceil(leftList.length / 6) - 1) : 0
       const clampOffset = (len: number): number => {
         if (len <= 0) return 0
         const maxPage = Math.max(0, Math.ceil(len / 6) - 1)
@@ -258,6 +260,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
         },
       ]
       const maxRumorPage = rumors.length > 0 ? Math.max(0, Math.ceil(rumors.length / 6) - 1) : 0
+      maxSpreadIndex = maxRumorPage
       if (ctx.state.bookPageIndex > maxRumorPage) ctx.state.bookPageIndex = maxRumorPage
       const rOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
@@ -314,6 +317,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
       const reps = [...new Set([...(snap?.actor.reputations ?? []), ...retailReps])]
       const totalKills = (snap?.actor.kills ?? 0) + ctx.retailKills
       const maxRepPage = reps.length > 0 ? Math.max(0, Math.ceil(reps.length / 6) - 1) : 0
+      maxSpreadIndex = maxRepPage
       if (ctx.state.bookPageIndex > maxRepPage) ctx.state.bookPageIndex = maxRepPage
       const repOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
@@ -449,6 +453,7 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
     default: {
       const keys = ctx.getKeyringItems()
       const maxKeyPage = keys.length > 0 ? Math.max(0, Math.ceil(keys.length / 6) - 1) : 0
+      maxSpreadIndex = maxKeyPage
       if (ctx.state.bookPageIndex > maxKeyPage) ctx.state.bookPageIndex = maxKeyPage
       const keyOffset = ctx.state.bookPageIndex * 6
       leftPageHtml =
@@ -472,14 +477,22 @@ export function renderLogbookModal(ctx: LogbookRendererHost): void {
     }
   }
 
+  // Authentic Arcanum.exe boundary rule: hide PageTurnL on first spread and PageTurnR on final spread
+  const prevBtn = mgr.findWidget('bookWin.prevPageBtn')
+  const nextBtn = mgr.findWidget('bookWin.nextPageBtn')
+  if (ctx.state.bookPageIndex <= 0) prevBtn?.hide()
+  else prevBtn?.show()
+  if (ctx.state.bookPageIndex >= maxSpreadIndex) nextBtn?.hide()
+  else nextBtn?.show()
+
   const tabHeadings: Readonly<Record<string, string>> = {
-    Note: '-Rumors & Notes-',
-    Quest: '-Quests-',
-    Rep: '-Kills & Reputations-',
-    BlessCurse: '-Blessings & Curses-',
-    EgoInjure: '-Injuries & Scars-',
-    BackGrnd: '-Background-',
-    Keys: '-Keyring-',
+    Note: t('book.rumorsNotes'),
+    Quest: t('book.quests'),
+    Rep: t('book.killsReputations'),
+    BlessCurse: t('book.blessingsCurses'),
+    EgoInjure: t('book.injuriesScars'),
+    BackGrnd: t('book.background'),
+    Keys: t('book.keyring'),
   }
   const bookHeading = tabHeadings[ctx.selectedBookTab] ?? `-${ctx.selectedBookTab.toUpperCase()}-`
   const headingBmp = renderBitmapTextHtml(mgr, 'morph15font', bookHeading, {

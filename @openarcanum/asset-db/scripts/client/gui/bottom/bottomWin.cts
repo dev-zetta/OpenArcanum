@@ -10,12 +10,13 @@ const definition = {
   components: {
     collapseTabBtn: {
       type: `button`,
+      visible: false,
       position: [0, -13],
       sprite: `FollowerArrowDwn`,
-      options: { tooltip: `Collapse / Expand Interface (F10)` },
+      options: { tooltip: `Toggle Follower Portraits` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`oa:ui:toggleHudCollapse`)
+          this.emitEvent(`oa:ui:toggleFollowerStack`)
         },
       },
     },

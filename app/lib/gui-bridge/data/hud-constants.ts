@@ -421,7 +421,7 @@ export const PAPERDOLL_SLOT_RECTS: ReadonlyArray<{
   readonly height: number
 }> = [
   { slot: 'gauntlets', widgetId: 'gauntletSlot', label: 'Gauntlets', left: 55, top: 107, width: 63, height: 64 },
-  { slot: 'helmet', widgetId: 'helmetSlot', label: 'Helmet', left: 152, top: 107, width: 62, height: 64 },
+  { slot: 'helmet', widgetId: 'helmetSlot', label: 'Helmet', left: 151, top: 107, width: 62, height: 64 },
   { slot: 'ring1', widgetId: 'rintSlot', label: 'Left Ring', left: 247, top: 107, width: 32, height: 32 },
   { slot: 'ring2', widgetId: 'ringSlot2', label: 'Right Ring', left: 279, top: 107, width: 32, height: 32 },
   { slot: 'medallion', widgetId: 'medalionSlot', label: 'Amulet', left: 247, top: 139, width: 64, height: 31 },

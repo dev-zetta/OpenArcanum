@@ -1,53 +1,98 @@
 // ============================================================================
-// Troika .fnt Bitmap Font Renderer + 10x12 Spatial Grid + Full Parity Styles
+// Pan-European UTF-8 UI Typography + 10x12 Spatial Grid + Full Parity Styles
 // ============================================================================
 .oa-bmp-text {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  line-height: 0;
   position: relative;
+  color: var(--oa-bmp-color, #ffffff);
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  white-space: pre-wrap;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  transition: color 0.1s ease;
 
   &.is-center {
     display: flex;
     justify-content: center;
+    text-align: center;
     width: 100%;
   }
   &.is-right {
     display: flex;
     justify-content: flex-end;
+    text-align: right;
     width: 100%;
   }
-  &.has-shadow .oa-bmp-ch {
-    filter: drop-shadow(1px 1px 1px rgba(0, 0, 0, 0.92));
+  &.has-shadow {
+    text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.94);
+  }
+}
+
+.oa-opt-lang-plaque {
+  position: absolute;
+  left: 368px;
+  top: 66px;
+  width: 248px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+  z-index: 4;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 13px;
+  color: #f4d258;
+  text-shadow: 1px 1px 1px #000;
+}
+
+.oa-opt-lang-label {
+  color: #d9c79b;
+  font-weight: 600;
+}
+
+.oa-opt-lang-val {
+  min-width: 96px;
+  text-align: center;
+  font-weight: 700;
+  color: #f7e4a8;
+}
+
+.oa-char-stat-labels {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+
+  .oa-char-stat-abbr {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "OA Display", "OA Serif", Georgia, serif;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: #d6cfc2;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.95), 0 -1px 0 rgba(255, 255, 255, 0.16);
+    background: var(--oa-arcanum-wood-tile, linear-gradient(180deg, #2d2016, #221710));
+    background-size: 240px 64px;
+    border-radius: 2px;
   }
 
-  .oa-bmp-ch {
-    display: inline-block;
-    background-image: var(--oa-bmp-url);
-    background-repeat: no-repeat;
-    image-rendering: pixelated;
-    flex: 0 0 auto;
-    opacity: 0;
-  }
-
-  .oa-bmp-sr {
-    font-size: 12px;
-    line-height: 1.2;
-  }
-
-  &.is-ready {
-    .oa-bmp-ch {
-      opacity: 1;
-    }
-    .oa-bmp-sr {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-    }
+  .oa-char-align-abbr {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "OA Serif", Georgia, serif;
+    font-size: 9px;
+    font-weight: 700;
+    color: #3a3024;
+    background: #c4bcaa;
+    border-radius: 1px;
   }
 }
 
@@ -249,6 +294,13 @@
   display: flex;
   flex-direction: column;
   gap: 13px;
+
+  &--exact {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
 }
 
 .oa-char-spell-tree-row {
@@ -337,23 +389,43 @@
 }
 
 .oa-char-tech-hdr {
-  height: 24px;
-  padding: 0 8px 0 30px;
+  height: 22px;
+  padding: 0 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 5px;
   font-family: Georgia, "Times New Roman", serif;
-  margin-bottom: 6px;
+  background: #050505;
+  border: 1px solid #3c3a37;
+  box-sizing: border-box;
+  margin-bottom: 10px;
+
+  .oa-char-tech-hdr-icon {
+    width: 16px;
+    height: 18px;
+    flex: 0 0 16px;
+    background-repeat: no-repeat;
+    background-position: -5px -10px;
+    filter: invert(1) contrast(2.8) brightness(1.12);
+    mix-blend-mode: screen;
+    image-rendering: pixelated;
+  }
 
   .oa-char-tech-hdr-title {
     flex: 1;
     text-align: center;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 700;
     color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .oa-char-tech-hdr-score {
     width: 24px;
+    border-left: 1px solid #3c3a37;
+    padding-left: 3px;
     text-align: center;
     font-size: 12px;
     font-weight: 700;
@@ -364,8 +436,54 @@
 .oa-char-tech-rows {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding-left: 1px;
+  gap: 6px;
+  padding-left: 0;
+}
+
+.oa-char-scheme-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-family: Georgia, "Times New Roman", serif;
+
+  .oa-char-scheme-panel-hdr {
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 6px;
+  }
+
+  .oa-char-scheme-panel-list {
+    flex: 1;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #7d6238 #120e0a;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 6px;
+    background: rgba(8, 7, 6, 0.72);
+    border: 1px solid rgba(120, 114, 102, 0.35);
+  }
+
+  .oa-char-scheme-row {
+    background: transparent;
+    border: none;
+    text-align: left;
+    padding: 3px 6px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 12px;
+    color: #e6dfd0;
+    cursor: pointer;
+
+    &:hover,
+    &.is-selected {
+      color: #f4d64e;
+      font-weight: 700;
+      background: rgba(168, 134, 64, 0.18);
+    }
+  }
 }
 
 .oa-char-tech-row {
@@ -468,6 +586,18 @@
   height: 600px;
   display: flex;
   flex-direction: column;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -304px;
+    width: 1408px;
+    height: 600px;
+    z-index: -1;
+    pointer-events: none;
+    background: url("asset://gui/sprites/woodpanelback_wide.png") center / 1408px 600px no-repeat;
+  }
 }
 
 .oa-saveload-topbar {
@@ -502,15 +632,35 @@
 
 .oa-saveload-list {
   position: absolute;
-  left: 34px;
-  top: 115px;
-  width: 176px;
+  left: 33px;
+  top: 114px;
+  width: 170px;
   height: 238px;
   overflow-y: auto;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   padding: 4px 6px;
   box-sizing: border-box;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.oa-saveload-mid::after {
+  content: "";
+  position: absolute;
+  left: 205px;
+  top: 114px;
+  width: 17px;
+  height: 238px;
+  background:
+    url("asset://gui/sprites/scrllup.png") 0 0 / 51px 18px no-repeat,
+    url("asset://gui/sprites/scrlldwn.png") 0 220px / 51px 18px no-repeat,
+    url("asset://gui/sprites/scrllsldon.png") 2px 18px / 13px 202px no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 
 .oa-saveload-row {
@@ -531,8 +681,8 @@
 
 .oa-saveload-del-btn {
   position: absolute;
-  left: 119px;
-  top: 359px;
+  left: 111px;
+  top: 358px;
   width: 28px;
   height: 29px;
   border: none;
@@ -558,13 +708,13 @@
 .oa-saveload-oval-inner {
   width: 396px;
   height: 238px;
-  background: radial-gradient(ellipse at center, rgba(24, 20, 15, 0.92) 0%, rgba(8, 7, 6, 0.98) 100%);
+  background: radial-gradient(ellipse at center, rgba(24, 20, 15, 0.88) 0%, rgba(8, 7, 6, 0.96) 100%);
   border-radius: 50%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 18px 28px;
+  justify-content: flex-start;
+  padding: 24px 28px 12px;
   box-sizing: border-box;
   text-align: center;
   font-family: Georgia, "Times New Roman", serif;
@@ -783,6 +933,11 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #e43b2c;
+
+  &::placeholder {
+    color: #e43b2c;
+    opacity: 0.92;
+  }
 }
 
 .oa-chargen-mini-arrow {
@@ -2085,14 +2240,16 @@ html[data-oa-parity-800x600="true"] {
   }
 
   #gui [data-id="characterEditor"] [data-id="skillsTab"],
-  #gui [data-id="characterEditor"] [data-id="spellsTab"] {
+  #gui [data-id="characterEditor"] [data-id="disciplinesTab"],
+  #gui [data-id="characterEditor"] [data-id="spellsTab"],
+  #gui [data-id="characterEditor"] [data-id="schemeTab"] {
     top: 63px !important;
   }
 
   #gui [data-id="characterEditor"] .oa-char-tech-hdr {
-    background: transparent;
-    border: none;
-    padding: 2px 6px 2px 30px;
+    background: #050505;
+    border: 1px solid #3c3a37;
+    padding: 0 4px;
   }
 
   .oa-modal-window-chrome--400 {
@@ -2763,6 +2920,13 @@ html[data-oa-parity-800x600="true"] {
   color: #f3cf7a;
   border-bottom: 1px dotted #c99e46;
   cursor: help;
+}
+
+[data-arcanum-window="written"] .oa-lore-term,
+[data-arcanum-window="records"] .oa-lore-term {
+  color: #5c220e;
+  border-bottom-color: #8a4a24;
+  font-weight: 600;
 }
 
 .oa-dlg-skill-badge {

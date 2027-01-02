@@ -37,7 +37,7 @@ const definition = {
     prevPageBtn: {
       type: `button`,
       sprite: `wrtnbooklarro`,
-      position: [28, 356],
+      position: [58, 338],
       options: { tooltip: `Previous Page` },
       events: {
         click(this: WidgetInstance) {
@@ -48,7 +48,7 @@ const definition = {
     nextPageBtn: {
       type: `button`,
       sprite: `wrtnbookrarro`,
-      position: [614, 356],
+      position: [560, 338],
       options: { tooltip: `Next Page` },
       events: {
         click(this: WidgetInstance) {

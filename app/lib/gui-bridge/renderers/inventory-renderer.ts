@@ -60,6 +60,8 @@ export interface InventoryRendererHost {
     inventoryCategoryFilter?: InventoryFilterCategory
     inventoryAutoSort?: boolean
     inventoryKeyringCollapsed?: boolean
+    lootScrollRow?: number
+    barterScrollRow?: number
   }
   readonly enhancedQolEnabled?: boolean
   readonly pinnedSchematicNeeds?: readonly PinnedSchematicNeed[]
@@ -380,14 +382,14 @@ export function renderPaperdollModal(ctx: InventoryRendererHost): void {
             ? `<span class="oa-pdoll-cond${dur.condition <= 0 ? ' is-broken' : ''}">${dur.condition}/${dur.maxCondition}</span>`
             : ''
         return `<button type="button" class="oa-pdoll-slot${eq ? ' is-filled' : ''}" data-pdoll-slot="${def.slot}" data-pdoll-item-id="${escapeHtml(eq?.id ?? '')}" ${eq ? 'draggable="true"' : ''} data-item-title="${escapeHtml(eq ? eq.label : def.label)}" data-item-detail="${escapeHtml(examine?.statsLine ?? '')}" style="left:${def.left}px;top:${def.top}px;width:${def.width}px;height:${def.height}px;pointer-events:auto" title="${escapeHtml(eq ? `${def.label}: ${examine?.tooltip ?? eq.label} (Click or drag to backpack to ${compName ? 'Take / Unequip' : 'Unequip'})` : `${def.label}${compName && ctx.state.selectedInventoryItemId ? ' — Click or drop item to Equip on Follower' : ' — Drop item here to Equip'}`)}">
-          ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width - 2, vis.width)}px;height:${Math.min(def.height - 2, vis.height)}px" />` : ''}
+          ${eq && vis?.url ? `<img src="${escapeHtml(vis.url)}" alt="${escapeHtml(eq.label)}" style="width:${Math.min(def.width, vis.width)}px;height:${Math.min(def.height, vis.height)}px;max-width:none;max-height:none" />` : ''}
           ${condBadge}
           ${eq ? `<span class="oa-sr-only">${escapeHtml(eq.label)}</span>` : ''}
         </button>`
       }).join('') +
       compPackStripHtml +
-      `<div class="oa-pdoll-combat-num" style="left:75px;top:358px">${atkBmp}</div>
-       <div class="oa-pdoll-combat-num" style="left:261px;top:358px">${defBmp}</div>`
+      `<div class="oa-pdoll-combat-num" style="left:73px;top:363px">${atkBmp}</div>
+       <div class="oa-pdoll-combat-num" style="left:261px;top:363px">${defBmp}</div>`
 
     setOverlayHtml(slotsHost, slotsHtml, () => {
       slotsHost.querySelectorAll<HTMLButtonElement>('[data-comp-take]').forEach(btn => {
@@ -487,8 +489,9 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
   if (lootIconWidget) {
     lootIconWidget.show()
     if (lootIconWidget.element instanceof HTMLElement) {
+      const isAreaLoot = /area loot/i.test(containerTitle)
       const corpsePortrait =
-        ctx.latestContainer?.kind === 'corpse'
+        ctx.latestContainer?.kind === 'corpse' && !isAreaLoot
           ? (ctx.client.guiManager.getPortrait?.('hum1')?.assetUrl ?? 'asset://gui/portraits/hum1.png')
           : null
       if (corpsePortrait) {
@@ -505,39 +508,43 @@ export function renderLootModal(ctx: InventoryRendererHost): void {
   }
 
   // Place container title cleanly in the wood strip above the 10x8 grid (`top: 112`),
-  // with zero overlap against the [16, 17] porthole or [183, 33] lootIcon frame.
-  // The authentic Arcanum TakeAllButt button at [292, 340] handles Take All.
-  const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 10, top: 112, width: 316, height: 22 })
+  // with zero overlap against the [16, 17] porthole, [183, 33] lootIcon, or [278, 40] TakeAllButt.
+  const hdrHost = ensureOverlayHost(lootWin, 'loot-header', { left: 10, top: 112, width: 318, height: 22 })
   if (hdrHost) {
     setOverlayHtml(
       hdrHost,
       `<div class="oa-pdoll-summary" style="display:flex;justify-content:space-between;align-items:center;padding:0 4px;font-size:11px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
         <span style="color:#f4e6c1;font-weight:700">${escapeHtml(containerTitle)} (${containerItems.length})</span>
-        <span style="color:#c9b88e;font-size:10px">Click or drag to transfer</span>
       </div>`,
     )
   }
 
-  // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`)
+  // Exact 10x8 32px spatial tile grid inside loot.png (`[8, 136, 320, 256]`, keeping x=329..346 brass scrollbar clear)
   const gridHost = ensureOverlayHost(lootWin, 'loot-grid', { left: 8, top: 136, width: 320, height: 256 })
   if (gridHost) {
-    const placed = packSpatialGrid(
+    const allPlaced = packSpatialGrid(
       containerItems.map(ci => ({ item: ci, visual: ctx.resolveItemVisual(ci) })),
       10,
-      8,
+      24,
     )
+    const maxRowUsed = allPlaced.reduce((m, p) => Math.max(m, p.row + p.visual.rows), 8)
+    const maxScrollRow = Math.max(0, maxRowUsed - 8)
+    const scrollRow = Math.min(maxScrollRow, Math.max(0, ctx.state.lootScrollRow ?? 0))
+    ctx.state.lootScrollRow = scrollRow
+    const placed = allPlaced.filter(p => p.row >= scrollRow && p.row + p.visual.rows <= scrollRow + 8)
     gridHost.innerHTML = `
-      <div class="oa-spatial-grid" style="width:320px;height:256px">
+      <div class="oa-spatial-grid" style="width:320px;height:256px;overflow:hidden">
         ${placed
           .map(({ item: ci, visual, col, row }) => {
             const cellW = visual.cols * 32 - 1
             const cellH = visual.rows * 32 - 1
+            const visRow = row - scrollRow
             const examine = ctx.describeItemStats(ci)
             const neededFor =
               ctx.enhancedQolEnabled !== false
                 ? matchPinnedSchematicIngredient(ci.label, ctx.pinnedSchematicNeeds ?? [])
                 : null
-            return `<button type="button" class="oa-spatial-item" draggable="true" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" data-item-detail="${escapeHtml(examine.statsLine)}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''} (Click or drag to backpack)">
+            return `<button type="button" class="oa-spatial-item" draggable="true" data-loot-take="${escapeHtml(ci.id)}" data-item-title="${escapeHtml(ci.label)}" data-item-detail="${escapeHtml(examine.statsLine)}" style="left:${col * 32}px;top:${visRow * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''} (Click or drag to backpack)">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(ci.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(ci.label.slice(0, 3))}</span>`}
             ${ci.quantity > 1 ? `<span class="oa-spatial-qty">${ci.quantity}</span>` : ''}
             ${neededFor ? `<span class="oa-spatial-badge" style="background:#3d2d10;color:#ffe28a" title="Needed for ${escapeHtml(neededFor)}">⚙</span>` : ''}
@@ -593,78 +600,97 @@ export function renderBarterModal(ctx: InventoryRendererHost): void {
   barterWin.element?.setAttribute('data-arcanum-window', 'merchant')
   const m = ctx.latestMerchant
 
-  // Populate the authentic merchant icon plaque `[183, 33]` cleanly without button overlap
-  const iconHost = ensureOverlayHost(barterWin, 'barter-icon', { left: 185, top: 35, width: 60, height: 60 })
-  if (iconHost) {
-    const coinVisual = ctx.resolveItemVisual({ label: 'Gold Coins' })
+  // Show the authentic 64x64 CoinsIcon sprite in `[183, 33]` and clear any legacy overlay
+  ctx.client.guiManager.findWidget('barterWin.merchantIcon')?.show()
+  const legacyIconHost = ensureOverlayHost(barterWin, 'barter-icon', { left: 185, top: 35, width: 60, height: 60 })
+  if (legacyIconHost) setOverlayHtml(legacyIconHost, '')
+
+  // Optional QoL quick-services tucked cleanly above the Offer Banner (`top: 102`, hidden in Classic 1:1 / 800x600 parity)
+  const titleHost = ensureOverlayHost(barterWin, 'barter-title', { left: 96, top: 102, width: 250, height: 22 })
+  if (titleHost) {
+    if (ctx.enhancedQolEnabled === false) {
+      setOverlayHtml(titleHost, '')
+    } else {
+      setOverlayHtml(
+        titleHost,
+        `<div class="oa-drum-target-actions oa-enhanced-qol-bar" style="justify-content:center;gap:2px;flex-wrap:nowrap">
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn</button>
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-gamble="50" title="Wager 50 Gold at Dice">Gamble</button>
+          <button type="button" class="oa-sprite-mini-btn" style="font-size:9.5px;padding:0 4px" data-merch-svc="train" title="Train Skill">Train</button>
+        </div>`,
+        () => {
+          titleHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
+            btn.onclick = e => {
+              e.stopPropagation()
+              const svc = btn.getAttribute('data-merch-svc')
+              if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed' || svc === 'train') {
+                void ctx.useNpcService(svc, { npcName: m?.speaker })
+              }
+            }
+          })
+          titleHost.querySelector<HTMLButtonElement>('[data-merch-gamble]')?.addEventListener('click', e => {
+            e.stopPropagation()
+            void ctx.gambleWithNpc(50, { npcName: m?.speaker })
+          })
+        },
+      )
+    }
+  }
+
+  // Authentic gold-framed horizontal Barter Offer Banner (`[84, 128, 261, 32]` on Barter.png)
+  const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 84, top: 128, width: 261, height: 32 })
+  if (hdrHost) {
+    const merchGold = ctx.activeRetailMerchant?.merchantGold ?? m?.merchantGold ?? 500
+    const selItem =
+      ctx.state.selectedInventoryItemId
+        ? ctx.getUnifiedInventoryItems().find(i => i.id === ctx.state.selectedInventoryItemId)
+        : null
+    const sellOffer = selItem ? m?.sellOffers?.find(o => o.itemId === selItem.id) : null
+    const offerLine = selItem
+      ? `Selected: ${selItem.label}${sellOffer ? ` (${sellOffer.price}g)` : ''}`
+      : `${m?.speaker ?? ctx.activeRetailMerchant?.npcName ?? 'Merchant'} · ${merchGold} gold`
     setOverlayHtml(
-      iconHost,
-      `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none">
-        ${coinVisual.url ? `<img src="${escapeHtml(coinVisual.url)}" alt="${escapeHtml(m?.speaker ?? 'Merchant')}" style="max-width:44px;max-height:44px;image-rendering:pixelated" />` : ''}
+      hdrHost,
+      `<div class="oa-pdoll-summary" style="height:100%;display:flex;align-items:center;justify-content:space-between;padding:0 8px;font-size:11.5px;color:#f4e6c1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+        <span style="color:#f4d258;font-weight:700;overflow:hidden;text-overflow:ellipsis">${escapeHtml(offerLine)}</span>
+        <span style="color:#cfc29e;font-size:10.5px;margin-left:6px">${merchGold}g</span>
       </div>`,
     )
   }
 
-  // Merchant title neatly positioned below the icon plaque (`top: 102`)
-  const titleHost = ensureOverlayHost(barterWin, 'barter-title', { left: 108, top: 104, width: 226, height: 22 })
-  if (titleHost) {
-    setOverlayHtml(
-      titleHost,
-      `<div class="oa-pdoll-summary" style="text-align:center;color:#f4d258;font-weight:600">${escapeHtml(m?.speaker ?? 'Merchant')} · ${m?.merchantGold ?? 500} gold</div>`,
-    )
-  }
-
-  // Service buttons neatly tucked inside the horizontal dark barter banner bar (`[106, 134, 232, 28]`)
-  const hdrHost = ensureOverlayHost(barterWin, 'barter-header', { left: 106, top: 134, width: 232, height: 28 })
-  if (hdrHost) {
-    hdrHost.innerHTML = `
-      <div class="oa-drum-target-actions" style="height:100%;align-items:center;justify-content:center;gap:2px;flex-wrap:nowrap">
-        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="identify" title="Identify Enchanted Item (100g)">Identify</button>
-        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="repair" title="Repair All Weapons &amp; Armor (40g)">Repair</button>
-        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="heal" title="Heal Party Wounds (50g)">Heal</button>
-        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="inn-bed" title="Rent Safe Inn Room (25g)">Inn</button>
-        <button type="button" class="oa-sprite-mini-btn" data-merch-gamble="50" title="Wager 50 Gold at Dice (Gambling Skill)">Gamble</button>
-        <button type="button" class="oa-sprite-mini-btn" data-merch-svc="train" title="Train Skill (Apprentice 100g / Expert 500g / Master)">Train</button>
-      </div>`
-    hdrHost.querySelectorAll<HTMLButtonElement>('[data-merch-svc]').forEach(btn => {
-      btn.onclick = e => {
-        e.stopPropagation()
-        const svc = btn.getAttribute('data-merch-svc')
-        if (svc === 'identify' || svc === 'repair' || svc === 'heal' || svc === 'inn-bed' || svc === 'train') {
-          void ctx.useNpcService(svc, { npcName: m?.speaker })
-        }
-      }
-    })
-    hdrHost.querySelector<HTMLButtonElement>('[data-merch-gamble]')?.addEventListener('click', e => {
-      e.stopPropagation()
-      void ctx.gambleWithNpc(50, { npcName: m?.speaker })
-    })
-  }
-
-  // Exact 10x8 32px spatial tile grid inside barterWin (`[18, 172, 320, 256]`)
-  const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 18, top: 172, width: 320, height: 256 })
+  // Exact 10x7 32px spatial tile grid inside Barter.png (`[8, 168, 320, 224]` — never overflows 400px or x=329 scrollbar!)
+  const stockHost = ensureOverlayHost(barterWin, 'barter-stock', { left: 8, top: 168, width: 320, height: 224 })
   if (stockHost) {
     const items = m?.items ?? []
     const offers = m?.offers ?? []
-    const placed = packSpatialGrid(
+    const allPlaced = packSpatialGrid(
       items.map(it => ({ item: it, visual: ctx.resolveItemVisual(it) })),
       10,
-      8,
+      28,
     )
+    const maxRowUsed = allPlaced.reduce((mx, p) => Math.max(mx, p.row + p.visual.rows), 7)
+    const maxScrollRow = Math.max(0, maxRowUsed - 7)
+    const scrollRow = Math.min(maxScrollRow, Math.max(0, ctx.state.barterScrollRow ?? 0))
+    ctx.state.barterScrollRow = scrollRow
+    const placed = allPlaced.filter(p => p.row >= scrollRow && p.row + p.visual.rows <= scrollRow + 7)
     stockHost.innerHTML = `
-      <div class="oa-spatial-grid" style="width:320px;height:256px">
+      <div class="oa-spatial-grid" style="width:320px;height:224px;overflow:hidden">
         ${placed
           .map(({ item: it, visual, col, row }) => {
             const offer = offers.find(o => o.itemId === it.id)
             const cellW = visual.cols * 32 - 1
             const cellH = visual.rows * 32 - 1
+            const visRow = row - scrollRow
             const priceLabel = offer ? `${offer.price} gold` : undefined
             const examine = ctx.describeItemStats(it, priceLabel)
             const neededFor =
               ctx.enhancedQolEnabled !== false
                 ? matchPinnedSchematicIngredient(it.label, ctx.pinnedSchematicNeeds ?? [])
                 : null
-            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${escapeHtml(examine.statsLine || (priceLabel ?? ''))}" style="left:${col * 32}px;top:${row * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''}">
+            return `<button type="button" class="oa-spatial-item" data-merch-buy="${escapeHtml(offer?.offerId ?? '')}" data-item-title="${escapeHtml(it.label)}" data-item-price="${escapeHtml(examine.statsLine || (priceLabel ?? ''))}" style="left:${col * 32}px;top:${visRow * 32}px;width:${cellW}px;height:${cellH}px${neededFor ? ';outline:1.5px solid #ffd25a' : ''}" title="${escapeHtml(examine.tooltip)}${neededFor ? ` · ⚙ Needed for ${escapeHtml(neededFor)}` : ''}">
             ${visual.url ? `<img src="${escapeHtml(visual.url)}" alt="${escapeHtml(it.label)}" style="width:${Math.min(cellW, visual.width)}px;height:${Math.min(cellH, visual.height)}px" />` : `<span class="oa-inv-cell-glyph">${escapeHtml(it.label.slice(0, 3))}</span>`}
             ${offer ? `<span class="oa-spatial-qty">${offer.price}g</span>` : ''}
             ${neededFor ? `<span class="oa-spatial-badge" style="background:#3d2d10;color:#ffe28a" title="Needed for ${escapeHtml(neededFor)}">⚙</span>` : ''}
@@ -935,8 +961,8 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
     })
   }
 
-  // 5 Currency & Ammunition Counter Readouts on the right side of `Inventor` (`[368, 72]`, width 58, step 24px, centered)
-  const ammoHost = ensureOverlayHost(invWin, 'ammo-counters', { left: 368, top: 72, width: 58, height: 124 })
+  // 5 Currency & Ammunition Counter Readouts on the right side of `Inventor` (`[368, 73]`, width 58, step 24px, centered)
+  const ammoHost = ensureOverlayHost(invWin, 'ammo-counters', { left: 368, top: 73, width: 58, height: 124 })
   if (ammoHost) {
     ammoHost.style.pointerEvents = 'none'
     const countAmmoKind = (kind: 'arrow' | 'bullet' | 'fuel' | 'charge') =>
@@ -954,44 +980,36 @@ export function renderBackpackModal(ctx: InventoryRendererHost): void {
     )
   }
 
-  // Authentic Arcanum Red Down-Arrow Drop-to-Ground Button (`[344, 340, 92, 48]` on right side of `Inventor`)
+  // Bind drag-to-drop directly onto `inventoryWin.dropBtn` (`DropOFF` -> `DropON` at [345, 344])
+  // without covering it with an overlay div so native hoverSprite (`DropON`) lights up cleanly!
   const dropZoneHost = ensureOverlayHost(invWin, 'drop-ground-zone', { left: 344, top: 340, width: 92, height: 48 })
   if (dropZoneHost) {
-    setOverlayHtml(
-      dropZoneHost,
-      `<button type="button" class="oa-inv-drop-zone" data-inv-drop-zone="1" title="Drop selected item (or drag any item here) onto the ground" style="width:92px;height:48px;background:transparent;border:none;border-radius:24px;cursor:pointer"></button>`,
-      () => {
-        const btn = dropZoneHost.querySelector<HTMLButtonElement>('[data-inv-drop-zone]')
-        if (!btn) return
-        btn.onclick = e => {
-          e.stopPropagation()
-          if (ctx.state.selectedInventoryItemId) {
-            void ctx.dropInventoryItemToGround(ctx.state.selectedInventoryItemId)
-          }
+    dropZoneHost.style.pointerEvents = 'none'
+    setOverlayHtml(dropZoneHost, '')
+  }
+  const dropBtnEl = ctx.client.guiManager.findWidget('inventoryWin.dropBtn')?.element
+  if (dropBtnEl instanceof HTMLElement) {
+    dropBtnEl.ondragover = e => {
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+      dropBtnEl.classList.add('is-hovered')
+    }
+    dropBtnEl.ondragleave = () => {
+      dropBtnEl.classList.remove('is-hovered')
+    }
+    dropBtnEl.ondrop = e => {
+      e.preventDefault()
+      e.stopPropagation()
+      dropBtnEl.classList.remove('is-hovered')
+      try {
+        const raw = e.dataTransfer?.getData('text/plain')
+        if (!raw) return
+        const parsed = JSON.parse(raw) as { itemId?: string }
+        if (parsed.itemId) {
+          void ctx.dropInventoryItemToGround(parsed.itemId)
         }
-        btn.ondragover = e => {
-          e.preventDefault()
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
-          btn.style.boxShadow = '0 0 12px rgba(242, 70, 35, 0.8)'
-        }
-        btn.ondragleave = () => {
-          btn.style.boxShadow = 'none'
-        }
-        btn.ondrop = e => {
-          e.preventDefault()
-          e.stopPropagation()
-          btn.style.boxShadow = 'none'
-          try {
-            const raw = e.dataTransfer?.getData('text/plain')
-            if (!raw) return
-            const parsed = JSON.parse(raw) as { itemId?: string }
-            if (parsed.itemId) {
-              void ctx.dropInventoryItemToGround(parsed.itemId)
-            }
-          } catch {}
-        }
-      },
-    )
+      } catch {}
+    }
   }
 }
 

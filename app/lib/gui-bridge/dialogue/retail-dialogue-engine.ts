@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { resolveOamodEntityCombatRecord } from '../data/archive-prototype-catalog'
+import { applyDialogueLocaleOverlay } from '../../locale-content-overlay'
 import type { AuthoritativeGuiBridge } from '../../authoritative-gui-bridge'
 
 function computeMaxFollowersForCharisma(charisma: number, hasExpertPersuasion: boolean): number {
@@ -1847,10 +1848,10 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
   if (typeof fetch !== 'function') return Promise.resolve(false)
   return fetch(`asset://${dlgPath}`)
     .then(res => (res.ok ? res.json() : null))
-    .then((raw: unknown) => {
+    .then(async (raw: unknown) => {
       const doc = raw as { records?: unknown[] } | null
       if (b.disposed || !doc || !Array.isArray(doc.records)) return false
-      const records = doc.records.filter(
+      const baseRecords = doc.records.filter(
         (
           r,
         ): r is {
@@ -1873,6 +1874,8 @@ export function openRetailDialogue(b: AuthoritativeGuiBridge,
           )
         },
       )
+      const records = await applyDialogueLocaleOverlay(dlgPath, baseRecords)
+      if (b.disposed) return false
       const firstNpc = records.find(r => r.kind === 'npc')
       if (!firstNpc) return false
       const metBefore = b.metDialoguePaths.has(dlgPath)

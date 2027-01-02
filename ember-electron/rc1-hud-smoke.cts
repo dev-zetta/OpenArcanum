@@ -47,6 +47,16 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
 
   // 1. Verify authentic Main Menu hierarchy (Home -> Single Player -> New Game -> Pick/New Character -> Last Save)
   await waitForSelector(contents, '[data-arcanum-mainmenu="home"]')
+  // Dismiss optional startup logo movies if retail movies/ are present on this machine
+  await contents.executeJavaScript(`(async () => {
+    for (let i = 0; i < 6; i++) {
+      const mp = window.__oaMoviePlayer;
+      if (mp && typeof mp.skipQueue === 'function') mp.skipQueue();
+      if (!document.querySelector('video')) break;
+      await new Promise(r => setTimeout(r, 80));
+    }
+  })()`)
+  await new Promise(resolve => setTimeout(resolve, 150))
   await waitForSelector(contents, '[data-coop-lobby]')
   await waitForSelector(contents, '[data-coop-join]')
   await waitForSelector(contents, '[data-oa-dev-toolbar]')
@@ -69,12 +79,89 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
   if (!menuHitTest.found || !menuHitTest.hits)
     throw new Error(`Main menu buttons must receive real pointer input, got ${JSON.stringify(menuHitTest)}`)
 
-  // 1a. Verify Main Menu Options (`optionsmenuback` + 8 cyclic controls) -> Done
+  // 1a. Verify Main Menu Options (`optionsmenuback` + 8 cyclic controls) + Mod Manager Modal
   await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="options"]')?.click()`)
   await waitForSelector(contents, '[data-arcanum-mainmenu="options"]')
   await waitForSelector(contents, '.oa-opt-cyclic')
+  screenshots.mainMenuOptions = await saveShot(contents, outDir, 'sprite-ui-mainmenu-options.png')
+
+  // Open authentic Mod Manager & .oamod Publisher from Main Menu -> Mods
+  await contents.executeJavaScript(`document.querySelector('[data-menu-opt-done="1"]')?.click()`)
+  await waitForSelector(contents, '[data-menu-cmd="mods"]')
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="mods"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mod-manager="true"]')
+  await new Promise(resolve => setTimeout(resolve, 250))
+  const modMgrAudit = (await contents.executeJavaScript(`(() => {
+    const els = [...document.querySelectorAll('.oa-modmgr-form-row input, .oa-modmgr-form-row button, .oa-modmgr-sprite-close, .oa-modmgr-sprite-refresh')]
+      .map(el => ({ cls: el.className, r: el.getBoundingClientRect() }))
+      .filter(x => x.r.width > 0 && x.r.height > 0);
+    const overlaps = [];
+    for (let i = 0; i < els.length; i++) {
+      for (let j = i + 1; j < els.length; j++) {
+        const a = els[i].r, b = els[j].r;
+        const hit = !(a.right <= b.left + 0.5 || a.left >= b.right - 0.5 || a.bottom <= b.top + 0.5 || a.top >= b.bottom - 0.5);
+        if (hit) overlaps.push([els[i].cls, els[j].cls]);
+      }
+    }
+    const modalCanvases = document.querySelector('[data-arcanum-mod-manager]')?.querySelectorAll('canvas').length ?? 0;
+    return { count: els.length, overlaps, modalCanvases };
+  })()`)) as { count: number; overlaps: string[][]; modalCanvases: number }
+  if (modMgrAudit.overlaps.length > 0) {
+    throw new Error(`Mod Manager controls overlap: ${JSON.stringify(modMgrAudit.overlaps)}`)
+  }
+  if (modMgrAudit.modalCanvases > 0) {
+    throw new Error(`Mod Manager must not mount <canvas> nodes in DOM, found ${modMgrAudit.modalCanvases}`)
+  }
+  screenshots.modManagerEmpty = await saveShot(contents, outDir, 'sprite-ui-mod-manager-empty.png')
+
+  // Create a temporary Git-backed mod, export .oamod, capture populated view, then delete cleanly
+  await contents.executeJavaScript(`(async () => {
+    const setVal = (sel, val) => {
+      const el = document.querySelector(sel);
+      if (el instanceof HTMLInputElement) {
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    };
+    setVal('[data-modmgr-slug]', 'smoke-tarant-reborn');
+    setVal('[data-modmgr-name]', 'Tarant Reborn');
+    setVal('[data-modmgr-author]', 'Arcanum Modder');
+    setVal('[data-modmgr-desc]', 'New steamworks schematics, quests, and Tarant encounters.');
+    await new Promise(r => setTimeout(r, 80));
+    document.querySelector('[data-modmgr-create]')?.click();
+  })()`)
+  await waitForSelector(contents, '[data-modmgr-mod-id="mod:smoke-tarant-reborn"]', 10000)
+  await new Promise(resolve => setTimeout(resolve, 150))
+  screenshots.modManagerPopulated = await saveShot(contents, outDir, 'sprite-ui-mod-manager-populated.png')
+
+  // Export .oamod and verify notice
+  await contents.executeJavaScript(`document.querySelector('[data-modmgr-export="mod:smoke-tarant-reborn"]')?.click()`)
+  await waitForSelector(contents, '[data-modmgr-notice="true"]', 10000)
+  await new Promise(resolve => setTimeout(resolve, 250))
+
+  // Two-step delete to leave mods directory clean
+  await contents.executeJavaScript(`document.querySelector('[data-modmgr-delete="mod:smoke-tarant-reborn"]')?.click()`)
+  await waitForSelector(contents, '[data-modmgr-confirm-delete="mod:smoke-tarant-reborn"]', 5000)
+  await contents.executeJavaScript(
+    `document.querySelector('[data-modmgr-confirm-delete="mod:smoke-tarant-reborn"]')?.click()`,
+  )
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const stillExists = (await contents.executeJavaScript(
+    `Boolean(document.querySelector('[data-modmgr-mod-id="mod:smoke-tarant-reborn"]'))`,
+  )) as boolean
+  if (stillExists) throw new Error('Mod Manager delete did not remove temporary smoke mod')
+
+  await contents.executeJavaScript(`document.querySelector('[data-modmgr-close="true"]')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 120))
+
   await contents.executeJavaScript(`document.querySelector('[data-menu-opt-done]')?.click()`)
   await waitForSelector(contents, '[data-arcanum-mainmenu="home"]')
+
+  // Also verify direct Main Menu "Mods" plaque button opens & closes Mod Manager
+  await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="mods"]')?.click()`)
+  await waitForSelector(contents, '[data-arcanum-mod-manager="true"]')
+  await contents.executeJavaScript(`document.querySelector('[data-modmgr-close="true"]')?.click()`)
+  await new Promise(resolve => setTimeout(resolve, 120))
 
   // 1b. Navigate authentic Single Player -> New Game -> New Character & Pick Character (Pregen)
   await contents.executeJavaScript(`document.querySelector('[data-menu-cmd="single-player"]')?.click()`)
@@ -100,6 +187,15 @@ async function runRc1HudSmoke(contents: WebContents, options: Rc1HudSmokeOptions
 
   // 2. Begin Adventure with pregen Merwin Tumblebrook (Halfling Male, ST 5 / DX 10) and verify authentic Troika Sprite HUD
   await contents.executeJavaScript(`document.querySelector('.oa-chargen-round-btn--next')?.click()`)
+  // Skip optional new-game intro cutscene if retail movies/ are installed on this machine
+  await contents.executeJavaScript(`(async () => {
+    for (let i = 0; i < 15; i++) {
+      const mp = window.__oaMoviePlayer;
+      if (mp && typeof mp.skipQueue === 'function') mp.skipQueue();
+      if (document.querySelector('#gui [data-arcanum-top-bar]')) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+  })()`)
   await waitForSelector(contents, '#gui [data-arcanum-top-bar]', 60000)
   await waitForSelector(contents, '#gui [data-arcanum-bottom-bar]', 15000)
   await waitForSelector(contents, '#gui [data-arcanum-clock]', 10000)

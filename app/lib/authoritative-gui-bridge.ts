@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { onLocaleChange } from './i18n'
 import {
   ArcanumHudController,
   CLIENT_PRESENTATION_CLASSIC,
@@ -358,7 +359,7 @@ export class AuthoritativeGuiBridge {
   bookPageIndex = 0
   customFieldNotes: string[] = []
 
-  selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab' = 'skillsTab'
+  selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab' | 'schemeTab' = 'skillsTab'
   selectedSkillCategory = 'combat'
   selectedCollege = 'conveyance'
   selectedDiscipline = 'herbology'
@@ -438,6 +439,7 @@ export class AuthoritativeGuiBridge {
   writtenPageIndex = 0
   writtenBookmarked = false
   disposed = false
+  private unsubscribeLocaleChange?: () => void
   keyListener?: (event: KeyboardEvent) => void
   syncTimer?: ReturnType<typeof setTimeout>
 
@@ -461,6 +463,9 @@ export class AuthoritativeGuiBridge {
   constructor(client: GameClient, callbacks: GuiBridgeCallbacks) {
     this.client = client
     this.callbacks = callbacks
+    this.unsubscribeLocaleChange = onLocaleChange(() => {
+      if (!this.disposed) this.scheduleSync(0)
+    })
   }
 
   selectedFollowerMenuId: string | null = null
@@ -479,6 +484,9 @@ export class AuthoritativeGuiBridge {
   inventoryCategoryFilter: InventoryFilterCategory = 'all'
   inventoryAutoSort = false
   inventoryKeyringCollapsed = true
+  lootScrollRow = 0
+  barterScrollRow = 0
+  followersCollapsed = false
   tacticalSlowMoActive = false
   tacticalSlowMoSkipParity = false
   autoPauseConfig: AutoPauseConfig = DEFAULT_AUTO_PAUSE_CONFIG
@@ -2122,6 +2130,10 @@ export class AuthoritativeGuiBridge {
       this.unsubscribePostRender()
       this.unsubscribePostRender = undefined
     }
+    if (this.unsubscribeLocaleChange) {
+      this.unsubscribeLocaleChange()
+      this.unsubscribeLocaleChange = undefined
+    }
     this.activePortholeSpec = null
     this.portholeCanvas = null
     this.portholeCtx = null
@@ -3285,6 +3297,18 @@ export class AuthoritativeGuiBridge {
         },
         set inventoryKeyringCollapsed(v: boolean) {
           self.inventoryKeyringCollapsed = v
+        },
+        get lootScrollRow() {
+          return self.lootScrollRow
+        },
+        set lootScrollRow(v: number) {
+          self.lootScrollRow = v
+        },
+        get barterScrollRow() {
+          return self.barterScrollRow
+        },
+        set barterScrollRow(v: number) {
+          self.barterScrollRow = v
         },
       },
       enhancedQolEnabled: this.getEffectiveClientPresentation().inventoryQol,

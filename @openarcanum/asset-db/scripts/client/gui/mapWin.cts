@@ -19,6 +19,7 @@ const definition = {
 
     compassRose: {
       type: `image`,
+      visible: false,
       position: [688, 22],
       sprite: `CompassN`,
       style: { pointerEvents: `none` },
@@ -38,7 +39,7 @@ const definition = {
 
     zoomBtn: {
       type: `button`,
-      position: [19, 164],
+      position: [20, 165],
       sprite: `MapZoomBut`,
       options: { tooltip: `Zoomed 2000×2000 Continent Map (Drag to Pan)` },
       events: {
@@ -50,7 +51,7 @@ const definition = {
 
     wholeBtn: {
       type: `button`,
-      position: [19, 266],
+      position: [19, 267],
       sprite: `MapWholeBut`,
       options: { tooltip: `Whole Arcanum Continent Overview` },
       events: {
@@ -60,27 +61,23 @@ const definition = {
       },
     },
 
+    navCvr: {
+      type: `image`,
+      position: [294, 341],
+      size: [207, 35],
+      sprite: `navcvr`,
+      style: { zIndex: 1024, pointerEvents: `none` },
+    },
+
     navBtn: {
       type: `button`,
-      position: [378, 352],
+      position: [375, 347],
       sprite: `NavButton`,
       style: { zIndex: 1025 },
-      options: { tooltip: `Switch to Local Sector Townmap` },
+      options: { tooltip: `Switch Between World Map & Local Townmap` },
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:mapToggleLocal`)
-        },
-      },
-    },
-
-    doneBtn: {
-      type: `button`,
-      sprite: `donebig`,
-      position: [754, 355],
-      options: { tooltip: `Close Map (W / Esc)` },
-      events: {
-        click(this: WidgetInstance) {
-          this.emitEvent(`oa:ui:closeWindows`)
         },
       },
     },

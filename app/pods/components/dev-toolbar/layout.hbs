@@ -3,154 +3,174 @@
     type="button"
     class="oa-dev-collapsed-pill"
     data-dev-action="expand-toolbar"
-    title="Expand OpenArcanum Developer Toolbar (F12)"
+    title={{this.labels.expand}}
     {{on "click" this.toggleCollapsed}}
   >
-    Dev Tools (F12)
+    <span class="oa-dev-collapsed-icon">⚙</span>
+    <span class="oa-dev-collapsed-label">{{this.labels.title}}</span>
+    <kbd>F12</kbd>
   </button>
 {{else}}
-  <div class="oa-dev-bar" data-dev-bar-expanded="true">
-    <div class="oa-dev-menus">
-      <div class="oa-dev-dropdown">
-        <button
-          type="button"
-          class="oa-dev-menu-btn {{if this.isEngineMenuOpen 'is-open'}}"
-          data-dev-menu="engine"
-          {{on "click" (fn this.toggleDropdown "engine")}}
-        >
-          Engine ▾
-        </button>
-        {{#if this.isEngineMenuOpen}}
-          <div class="oa-dev-menu-popup" role="menu">
-            {{#each this.engineMenuItems as |item|}}
-              <button
-                type="button"
-                class="oa-dev-menu-item"
-                role="menuitem"
-                disabled={{item.disabled}}
-                data-dev-menu-item={{item.id}}
-                {{on "click" (fn this.triggerMenuItem item.id)}}
-              >
-                <span>{{item.label}}</span>
-                {{#if item.shortcut}}<kbd>{{item.shortcut}}</kbd>{{/if}}
-              </button>
-            {{/each}}
-          </div>
-        {{/if}}
+  <div class="oa-dev-sidebar" data-dev-bar-expanded="true">
+    <div class="oa-dev-sidebar-header">
+      <div class="oa-dev-sidebar-brand">
+        <span class="oa-dev-status-dot {{if this.isLiveSession 'is-live'}}"></span>
+        <span class="oa-dev-sidebar-title">{{this.labels.title}}</span>
       </div>
+      <button
+        type="button"
+        class="oa-dev-collapse-btn"
+        data-dev-action="collapse-toolbar"
+        title={{this.labels.collapse}}
+        {{on "click" this.toggleCollapsed}}
+      >
+        » <kbd>F12</kbd>
+      </button>
+    </div>
 
-      <div class="oa-dev-dropdown">
-        <button
-          type="button"
-          class="oa-dev-menu-btn {{if this.isPanelsMenuOpen 'is-open'}}"
-          data-dev-menu="panels"
-          {{on "click" (fn this.toggleDropdown "panels")}}
-        >
-          Panels ▾
+    <div class="oa-dev-sidebar-status">
+      <span class="oa-dev-status-text" data-dev-status="true" title={{this.statusLabel}}>{{this.statusLabel}}</span>
+    </div>
+
+    <div class="oa-dev-sidebar-scroll">
+      <section class="oa-dev-section {{if this.secInspectors 'is-open'}}">
+        <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secInspectors")}}>
+          <span>{{this.labels.inspectors}}</span>
+          <span class="oa-dev-caret">{{if this.secInspectors "▾" "▸"}}</span>
         </button>
-        {{#if this.isPanelsMenuOpen}}
-          <div class="oa-dev-menu-popup" role="menu">
+        {{#if this.secInspectors}}
+          <div class="oa-dev-section-list">
             {{#each this.panelsView as |panel|}}
               <button
                 type="button"
-                class="oa-dev-menu-item {{if panel.isOpen 'is-active'}}"
-                role="menuitem"
+                class="oa-dev-panel-row {{if panel.isOpen 'is-active'}}"
+                data-dev-panel-btn={{panel.id}}
                 data-dev-panel-item={{panel.id}}
+                title={{panel.tooltip}}
                 {{on "click" (fn this.triggerPanel panel.id)}}
               >
-                <span>{{if panel.isOpen "✓ " ""}}{{panel.title}}</span>
+                <span class="oa-dev-panel-row-label">{{panel.title}}</span>
                 {{#if panel.shortcut}}<kbd>{{panel.shortcut}}</kbd>{{/if}}
               </button>
             {{/each}}
           </div>
         {{/if}}
-      </div>
+      </section>
 
-      <div class="oa-dev-dropdown">
-        <button
-          type="button"
-          class="oa-dev-menu-btn {{if this.isOverlaysMenuOpen 'is-open'}}"
-          data-dev-menu="overlays"
-          {{on "click" (fn this.toggleDropdown "overlays")}}
-        >
-          Overlays ▾
+      <section class="oa-dev-section {{if this.secWorld 'is-open'}}">
+        <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secWorld")}}>
+          <span>{{this.labels.world}}</span>
+          <span class="oa-dev-caret">{{if this.secWorld "▾" "▸"}}</span>
         </button>
-        {{#if this.isOverlaysMenuOpen}}
-          <div class="oa-dev-menu-popup" role="menu">
-            {{#each this.togglesView as |tog|}}
+        {{#if this.secWorld}}
+          <div class="oa-dev-chip-grid">
+            {{#each this.worldToggles as |tog|}}
               <button
                 type="button"
-                class="oa-dev-menu-item {{if tog.active 'is-active'}}"
-                role="menuitem"
+                class="oa-dev-toggle-btn {{if tog.active 'is-active'}}"
+                data-dev-toggle={{tog.id}}
+                title={{tog.tooltip}}
                 {{on "click" (fn this.triggerToggle tog.id)}}
               >
-                <span>{{if tog.active "✓ " ""}}{{tog.tooltip}}</span>
+                {{tog.label}}
               </button>
             {{/each}}
           </div>
         {{/if}}
-      </div>
-    </div>
+      </section>
 
-    <span class="oa-dev-divider"></span>
-
-    <div class="oa-dev-quick-panels">
-      {{#each this.panelsView as |panel|}}
-        <button
-          type="button"
-          class="oa-dev-toggle-btn {{if panel.isOpen 'is-active'}}"
-          data-dev-panel-btn={{panel.id}}
-          title="{{panel.title}} ({{panel.shortcut}})"
-          {{on "click" (fn this.triggerPanel panel.id)}}
-        >
-          {{panel.title}} {{#if panel.shortcut}}<small>{{panel.shortcut}}</small>{{/if}}
+      <section class="oa-dev-section {{if this.secAutomation 'is-open'}}">
+        <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secAutomation")}}>
+          <span>{{this.labels.automation}}</span>
+          <span class="oa-dev-caret">{{if this.secAutomation "▾" "▸"}}</span>
         </button>
-      {{/each}}
-    </div>
+        {{#if this.secAutomation}}
+          <div class="oa-dev-chip-grid">
+            {{#each this.automationToggles as |tog|}}
+              <button
+                type="button"
+                class="oa-dev-toggle-btn {{if tog.active 'is-active'}}"
+                data-dev-toggle={{tog.id}}
+                title={{tog.tooltip}}
+                {{on "click" (fn this.triggerToggle tog.id)}}
+              >
+                {{tog.label}}
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </section>
 
-    <span class="oa-dev-divider"></span>
+      {{#if this.extraToggles.length}}
+        <section class="oa-dev-section {{if this.secExtensions 'is-open'}}">
+          <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secExtensions")}}>
+            <span>{{this.labels.extensions}}</span>
+            <span class="oa-dev-caret">{{if this.secExtensions "▾" "▸"}}</span>
+          </button>
+          {{#if this.secExtensions}}
+            <div class="oa-dev-chip-grid">
+              {{#each this.extraToggles as |tog|}}
+                <button
+                  type="button"
+                  class="oa-dev-toggle-btn {{if tog.active 'is-active'}}"
+                  data-dev-toggle={{tog.id}}
+                  title={{tog.tooltip}}
+                  {{on "click" (fn this.triggerToggle tog.id)}}
+                >
+                  {{tog.label}}
+                </button>
+              {{/each}}
+            </div>
+          {{/if}}
+        </section>
+      {{/if}}
 
-    <div class="oa-dev-quick-toggles">
-      {{#each this.togglesView as |tog|}}
-        <button
-          type="button"
-          class="oa-dev-toggle-btn {{if tog.active 'is-active'}}"
-          data-dev-toggle={{tog.id}}
-          title={{tog.tooltip}}
-          {{on "click" (fn this.triggerToggle tog.id)}}
-        >
-          {{tog.label}}
+      <section class="oa-dev-section {{if this.secNetwork 'is-open'}}">
+        <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secNetwork")}}>
+          <span>{{this.labels.network}}</span>
+          <span class="oa-dev-caret">{{if this.secNetwork "▾" "▸"}}</span>
         </button>
-      {{/each}}
-    </div>
+        {{#if this.secNetwork}}
+          <div class="oa-dev-net-sim">
+            <label class="oa-dev-net-label" title="UDP Network Simulator Preset">
+              <span>{{this.labels.netPreset}}</span>
+              <select
+                class="oa-dev-select"
+                data-dev-net-impairment
+                value={{this.activeNetImpairmentPreset}}
+                {{on "change" this.changeNetImpairment}}
+              >
+                {{#each this.netImpairmentOptions as |opt|}}
+                  <option value={{opt.value}} selected={{opt.selected}}>{{opt.label}}</option>
+                {{/each}}
+              </select>
+            </label>
+          </div>
+        {{/if}}
+      </section>
 
-    <div class="oa-dev-net-sim">
-      <label class="oa-dev-net-label" title="UDP Network Simulator Preset">
-        <span>Net:</span>
-        <select
-          class="oa-dev-select"
-          data-dev-net-impairment
-          value={{this.activeNetImpairmentPreset}}
-          {{on "change" this.changeNetImpairment}}
-        >
-          {{#each this.netImpairmentOptions as |opt|}}
-            <option value={{opt.value}} selected={{opt.selected}}>{{opt.label}}</option>
-          {{/each}}
-        </select>
-      </label>
-    </div>
-
-    <div class="oa-dev-status">
-      <span class="oa-dev-status-text" data-dev-status="true">{{this.statusLabel}}</span>
-      <button
-        type="button"
-        class="oa-dev-collapse-btn"
-        data-dev-action="collapse-toolbar"
-        title="Collapse Developer Toolbar (F12)"
-        {{on "click" this.toggleCollapsed}}
-      >
-        ▾ F12
-      </button>
+      <section class="oa-dev-section {{if this.secEngine 'is-open'}}">
+        <button type="button" class="oa-dev-section-hdr" {{on "click" (fn this.toggleSection "secEngine")}}>
+          <span>{{this.labels.engine}}</span>
+          <span class="oa-dev-caret">{{if this.secEngine "▾" "▸"}}</span>
+        </button>
+        {{#if this.secEngine}}
+          <div class="oa-dev-section-list">
+            {{#each this.engineMenuItems as |item|}}
+              <button
+                type="button"
+                class="oa-dev-menu-item"
+                disabled={{item.disabled}}
+                data-dev-menu-item={{item.id}}
+                {{on "click" (fn this.triggerMenuItem item.id)}}
+              >
+                <span class="oa-dev-panel-row-label">{{item.label}}</span>
+                {{#if item.shortcut}}<kbd>{{item.shortcut}}</kbd>{{/if}}
+              </button>
+            {{/each}}
+          </div>
+        {{/if}}
+      </section>
     </div>
   </div>
 {{/if}}

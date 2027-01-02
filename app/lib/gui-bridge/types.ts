@@ -135,6 +135,7 @@ export interface GuiBridgeCallbacks {
   readonly deleteSlot: (slot: string) => Promise<unknown>
   readonly quitToMenu: () => Promise<unknown>
   readonly toggleTownmap: () => void
+  readonly openModManager?: () => void
   readonly getSaveSlots: () => readonly { readonly slot: string; readonly savedAt: string }[]
 }
 

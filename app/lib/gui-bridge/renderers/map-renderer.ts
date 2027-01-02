@@ -111,6 +111,7 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   if (!host) return
 
   if (ctx.mapViewMode === 'local') {
+    ;(ctx.client.guiManager.findWidget('mapWin.travelBtn') as GuiButton | undefined)?.setActiveState(false)
     renderLocalTownMap(ctx, host, coordHost)
     return
   }
@@ -222,6 +223,7 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   // Multi-waypoint overland trail SVG + animated party marker + explored fog cells
   const [originPx, originPy] = toStagePx(journey ? journey.originW : curW, journey ? journey.originS : curS)
   const hasRouteSelection = plotted.length > 0 || Boolean(ctx.activeOverlandEncounter) || Boolean(journey)
+  ;(ctx.client.guiManager.findWidget('mapWin.travelBtn') as GuiButton | undefined)?.setActiveState(hasRouteSelection)
   const stageW = ctx.mapZoomMode === 'zoomed' ? 2000 : 501
   const stageH = ctx.mapZoomMode === 'zoomed' ? 2000 : 365
   const revealedSvgDots: string[] = []
@@ -379,10 +381,6 @@ export function renderWorldMapModal(ctx: MapRendererHost): void {
   host.innerHTML = `
     <div class="oa-map-canvas" style="${ctx.mapZoomMode === 'zoomed' ? 'cursor:grab' : ''}">
       ${mapStageHtml}
-      <div class="oa-map-mode-bar">
-        <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="world">World Map</button>
-        <button type="button" class="oa-map-mode-chip" data-map-switch-mode="local">Local Town Map</button>
-      </div>
       ${
         hubFastTravelRoutes.length > 0 && !ctx.activeOverlandEncounter
           ? `<div class="oa-map-transit-plaque" data-arcanum-hub-transit="true">
@@ -775,8 +773,19 @@ export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coor
       if (t === 'Npc') {
         const critter = rec.critter as { deathTime?: number } | undefined
         if ((base.health?.damage ?? 0) >= 1000 || (critter?.deathTime ?? 0) > 0) continue
+        // Never leak hostile monsters / undiscovered enemies onto the Local Town Map (no enemy maphack)
+        const npcRec = rec.npc as { flags?: { has?: (f: string) => boolean }; leader?: unknown } | undefined
         const disp = ctx.resolveEntityDisplayName(rec)
         if (!disp || /^npc$/i.test(disp)) continue
+        if (
+          /wolf|kite|rat|spider|boar|bear|snake|ape|gorilla|golem|elemental|lizard|vermin|creature|zombie|skeleton|ghoul|bandit|thug|assassin|molochean|beast|demon|orc|ogre|hound|arachnid|automaton/i.test(
+            disp,
+          ) &&
+          !followerSet.has(rec)
+        ) {
+          continue
+        }
+        if (npcRec?.flags?.has?.('Hostile')) continue
         landmarks.push({ id: sp, label: disp, kind: 'npc', sx, sy, tile: [tx, ty] })
       } else if (t === 'Container') {
         landmarks.push({ id: sp, label: ctx.resolveEntityDisplayName(rec), kind: 'chest', sx, sy, tile: [tx, ty] })
@@ -818,9 +827,7 @@ export function renderLocalTownMap(ctx: MapRendererHost, host: HTMLElement, coor
       <div class="oa-localmap-grid"></div>
       <div class="oa-localmap-fog"></div>
       <div class="oa-map-mode-bar">
-        <button type="button" class="oa-map-mode-chip" data-map-switch-mode="world">World Map</button>
-        <button type="button" class="oa-map-mode-chip is-active" data-map-switch-mode="local">Local Town Map</button>
-        <span class="oa-localmap-title">${escapeHtml(areaTitle)} · [${px}, ${py}] · ${exploredCount} sectors</span>
+        <span class="oa-localmap-title">${escapeHtml(areaTitle)} · [${wCoord} W, ${sCoord} S] · ${exploredCount} sectors</span>
         <div class="oa-localmap-zoom">
           <button type="button" class="oa-map-mode-chip" data-local-zoom="-12" title="Zoom In">+</button>
           <button type="button" class="oa-map-mode-chip" data-local-zoom="12" title="Zoom Out">−</button>

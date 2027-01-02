@@ -41,12 +41,21 @@ import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
 import config from 'open-arcanum/config/environment'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
-import { getLocale, onLocaleChange, t, type EuLocaleCode } from 'open-arcanum/lib/i18n'
+import {
+  cycleLocale,
+  getLocale,
+  getLocaleDisplayName,
+  onLocaleChange,
+  t,
+  translateOptionValue,
+  type EuLocaleCode,
+} from 'open-arcanum/lib/i18n'
 import {
   AUTHORITY_PROTOCOL_VERSION,
   EditorController,
   MasterServerClient,
   validateLobbyConfig,
+  type ActiveModDescriptor,
   type BetaAudioCueEvent,
   type BetaEpilogueSnapshot,
   type GameplaySnapshot,
@@ -204,18 +213,10 @@ class GameRender extends Component {
     return Boolean(this.dataStatus.oamodModule) && !this.dataStatus.ownedModule && Boolean(this.dataStatus.ready)
   }
   mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'loadgame' | 'multiplayer' | 'options' | 'credits' = 'main'
+  modManagerOpen = false
   webArchiveOpen = false
-  uiLocale: EuLocaleCode = getLocale()
-  @computed('uiLocale') get menuWebArchiveLabel() {
-    void this.uiLocale
-    return t('menu.webArchive')
-  }
-  @action openWebArchive() {
-    this.set('webArchiveOpen', true)
-  }
-  @action closeWebArchive() {
-    this.set('webArchiveOpen', false)
-  }
+  installedModCount = 0
+  enabledModCount = 0
   menuSavedGames: readonly {
     readonly slot: string
     readonly savedAt: string
@@ -229,9 +230,11 @@ class GameRender extends Component {
   }[] = []
   selectedMenuLoadSlot = ''
   menuOptionsTab: 'game' | 'video' | 'sound' = 'game'
+  uiLocale: EuLocaleCode = getLocale()
   availableResolutions: readonly string[] = ['800x600', '1024x768', '1280x720', '1280x900', '1600x900', '1920x1080']
   menuOptions = {
     module: 'Arcanum',
+    language: getLocaleDisplayName(),
     difficulty: 'Moderate',
     violenceFilter: 'Off',
     defaultCombatMode: 'Real Time',
@@ -239,7 +242,6 @@ class GameRender extends Component {
     autoSwitchWeapons: 'Off',
     alwaysRun: 'Off',
     followerSkills: 'On',
-    brightness: '50%',
     objectLighting: 'On',
     shadows: 'On',
     showFps: 'Off',
@@ -276,18 +278,93 @@ class GameRender extends Component {
   @computed('menuOptionsTab') get isMenuOptSound() {
     return this.menuOptionsTab === 'sound'
   }
-  @computed('menuOptionsTab') get menuOptionsTitle() {
+  @computed('menuOptionsTab', 'uiLocale') get menuOptionsTitle() {
+    void this.uiLocale
     return this.menuOptionsTab === 'video'
-      ? 'Video Options'
+      ? t('options.tab.video')
       : this.menuOptionsTab === 'sound'
-        ? 'Sound Options'
-        : 'Game Options'
+        ? t('options.tab.sound')
+        : t('win.gameOptions')
+  }
+  @computed('menuOptionsTab', 'uiLocale') get menuOptionsHelpText() {
+    void this.uiLocale
+    return this.menuOptionsTab === 'video'
+      ? t('options.help.video')
+      : this.menuOptionsTab === 'sound'
+        ? t('options.help.sound')
+        : t('options.help.game')
+  }
+  @computed('uiLocale') get uiText() {
+    void this.uiLocale
+    return {
+      optTabGame: t('options.tab.game'),
+      optTabVideo: t('options.tab.video'),
+      optTabSound: t('options.tab.sound'),
+      optDone: t('options.done'),
+      optLanguage: t('options.language'),
+      optDifficulty: t('options.difficulty'),
+      optViolenceFilter: t('options.violenceFilter'),
+      optDefaultCombatMode: t('options.defaultCombatMode'),
+      optAutoAttack: t('options.autoAttack'),
+      optAutoSwitchWeapons: t('options.autoSwitchWeapons'),
+      optAlwaysRun: t('options.alwaysRun'),
+      optFollowerSkills: t('options.followerSkills'),
+      optObjectLighting: t('options.objectLighting'),
+      optShadows: t('options.shadows'),
+      optShowFps: t('options.showFps'),
+      optResolution: t('options.resolution'),
+      optDisplayMode: t('options.displayMode'),
+      optMasterVolume: t('options.masterVolume'),
+      optMusicVolume: t('options.musicVolume'),
+      optSfxVolume: t('options.sfxVolume'),
+      optVoiceVolume: t('options.voiceVolume'),
+      menuSinglePlayer: t('menu.singlePlayer'),
+      menuMultiplayer: t('menu.multiplayer'),
+      menuOptions: t('menu.options'),
+      menuMods: t('menu.mods'),
+      menuCredits: t('menu.credits'),
+      menuExitGame: t('menu.exitGame'),
+      menuNewGame: t('menu.newGame'),
+      menuLoadGame: t('menu.loadGame'),
+      menuLastSave: t('menu.lastSave'),
+      menuLoading: t('menu.loading'),
+      menuViewIntro: t('menu.viewIntro'),
+      menuCancel: t('menu.cancel'),
+      menuPickCharacter: t('menu.pickCharacter'),
+      menuNewCharacter: t('menu.newCharacter'),
+      menuWebArchive: t('menu.webArchive'),
+    }
+  }
+  @computed('uiLocale', 'menuOptions') get menuOptionValues() {
+    void this.uiLocale
+    const o = this.menuOptions
+    return {
+      ...o,
+      language: getLocaleDisplayName(),
+      difficulty: translateOptionValue(o.difficulty),
+      violenceFilter: translateOptionValue(o.violenceFilter),
+      defaultCombatMode: translateOptionValue(o.defaultCombatMode),
+      autoAttack: translateOptionValue(o.autoAttack),
+      autoSwitchWeapons: translateOptionValue(o.autoSwitchWeapons),
+      alwaysRun: translateOptionValue(o.alwaysRun),
+      followerSkills: translateOptionValue(o.followerSkills),
+      objectLighting: translateOptionValue(o.objectLighting),
+      shadows: translateOptionValue(o.shadows),
+      showFps: translateOptionValue(o.showFps),
+      displayMode: translateOptionValue(o.displayMode),
+    }
   }
   @action setMenuOptionsTab(tab: 'game' | 'video' | 'sound') {
     this.set('menuOptionsTab', tab)
     if (tab === 'video') void this.refreshDisplayOptions()
   }
   @action cycleMenuOption(key: keyof GameRender['menuOptions'], dir: number) {
+    if (key === 'language') {
+      const nextLocale = cycleLocale(dir)
+      this.set('uiLocale', nextLocale)
+      this.set('menuOptions', { ...this.menuOptions, language: getLocaleDisplayName(nextLocale) })
+      return
+    }
     const lists: Partial<Record<keyof GameRender['menuOptions'], readonly string[]>> = {
       difficulty: ['Easy', 'Moderate', 'Hard'],
       violenceFilter: ['Off', 'On'],
@@ -296,7 +373,6 @@ class GameRender extends Component {
       autoSwitchWeapons: ['Off', 'On'],
       alwaysRun: ['Off', 'On'],
       followerSkills: ['On', 'Off'],
-      brightness: ['20%', '40%', '50%', '60%', '80%', '100%'],
       objectLighting: ['On', 'Off'],
       shadows: ['On', 'Off'],
       showFps: ['Off', 'On'],
@@ -347,7 +423,7 @@ class GameRender extends Component {
       }
     }
   }
-  heroName = 'Living One'
+  heroName = ''
   heroRace = 'Human'
   heroGender = 'Male'
   heroAge = 20
@@ -455,17 +531,39 @@ class GameRender extends Component {
     if (!attrs) {
       return { ...hero, ...preview, bigPortraitUrl }
     }
+    // `.mpc` files store base attributes relative to neutral 8 before racial modifiers;
+    // combine `(attrs[stat] - 8)` with `preview`'s racial starting stats and re-derive secondary stats!
+    const clampAttr = (v: number) => Math.max(1, Math.min(24, v))
+    const effAttrs = {
+      strength: clampAttr(preview.st + (attrs.strength - 8)),
+      constitution: clampAttr(preview.cn + (attrs.constitution - 8)),
+      dexterity: clampAttr(preview.dx + (attrs.dexterity - 8)),
+      beauty: clampAttr(preview.be + (attrs.beauty - 8)),
+      intelligence: clampAttr(preview.inStat + (attrs.intelligence - 8)),
+      willpower: clampAttr(preview.wp + (attrs.willpower - 8)),
+      perception: clampAttr(preview.pe + (attrs.perception - 8)),
+      charisma: clampAttr(preview.ch + (attrs.charisma - 8)),
+    }
+    const d = deriveCreatedStats(effAttrs, 1)
+    const signed = (v: number) => (v > 0 ? `+${v}` : String(v))
     return {
       ...hero,
       ...preview,
-      st: attrs.strength,
-      cn: attrs.constitution,
-      dx: attrs.dexterity,
-      be: attrs.beauty,
-      inStat: attrs.intelligence,
-      wp: attrs.willpower,
-      pe: attrs.perception,
-      ch: attrs.charisma,
+      st: effAttrs.strength,
+      cn: effAttrs.constitution,
+      dx: effAttrs.dexterity,
+      be: effAttrs.beauty,
+      inStat: effAttrs.intelligence,
+      wp: effAttrs.willpower,
+      pe: effAttrs.perception,
+      ch: effAttrs.charisma,
+      carryWeight: d.carryWeight,
+      dmgBonus: signed(d.damageBonus),
+      acAdj: d.armorClassAdjustment,
+      speed: d.speed,
+      healRate: d.healRate,
+      poisonRec: d.poisonRecovery,
+      reactMod: signed(d.reactionModifier),
       bigPortraitUrl,
     }
   }
@@ -770,6 +868,57 @@ class GameRender extends Component {
   ) {
     if (view === 'loadgame') this.refreshMenuSavedGames()
     this.set('mainMenuView', view)
+  }
+  async refreshModSummary() {
+    const ws = window.openArcanumDesktop?.editor?.modWorkspaces
+    if (!ws) return
+    try {
+      const mods = await ws.list()
+      if (!this.isDestroying && !this.isDestroyed) {
+        this.applyModSummary(mods)
+      }
+    } catch {
+      // ignore mod summary probe errors during startup
+    }
+  }
+  private applyModSummary(mods: readonly ActiveModDescriptor[]) {
+    const enabled = mods.filter(m => m.enabled)
+    const moduleLabel = enabled.length > 0 ? `Arcanum (+${enabled.length})` : 'Arcanum'
+    this.set('installedModCount', mods.length)
+    this.set('enabledModCount', enabled.length)
+    this.set('menuOptions', { ...this.menuOptions, module: moduleLabel })
+    if (this.guiBridge) {
+      this.guiBridge.gameOptions.module = moduleLabel
+      this.guiBridge.scheduleSync(0)
+    }
+  }
+  @action openModManager() {
+    this.set('modManagerOpen', true)
+  }
+  @action closeModManager() {
+    this.set('modManagerOpen', false)
+  }
+  @computed('uiLocale') get menuWebArchiveLabel() {
+    void this.uiLocale
+    return t('menu.webArchive')
+  }
+  @action openWebArchive() {
+    this.set('webArchiveOpen', true)
+  }
+  @action closeWebArchive() {
+    this.set('webArchiveOpen', false)
+  }
+  @action onModsChanged(mods: readonly ActiveModDescriptor[]) {
+    this.applyModSummary(mods)
+  }
+  @action async editModInStudio(_modId: string) {
+    this.set('modManagerOpen', false)
+    if (!this.running) {
+      await this.startGame()
+    }
+    if (!this.editorController.getSnapshot().active) {
+      await this.editorController.toggleEditorMode()
+    }
   }
   @action openMainMenuLoadGame() {
     this.refreshMenuSavedGames()
@@ -2034,6 +2183,7 @@ class GameRender extends Component {
   declare stopLocalServer: (() => Promise<unknown> | undefined) | undefined
   declare onBeforeUnload: (() => void) | undefined
   declare onWindowResize: (() => void) | undefined
+  declare onMenuViewportResize: (() => void) | undefined
   declare unsubscribeLocaleChange: (() => void) | undefined
   declare onRuntimeError: ((error: Error) => void) | undefined
   declare onInteractionsUpdated: (doors: ClientEvents['World:InteractionsUpdated']) => void
@@ -2074,6 +2224,7 @@ class GameRender extends Component {
     this.unsubscribeLocaleChange = onLocaleChange(nextLocale => {
       if (this.isDestroying || this.isDestroyed) return
       this.set('uiLocale', nextLocale)
+      this.set('menuOptions', { ...this.menuOptions, language: getLocaleDisplayName(nextLocale) })
     })
     this.editorController = new EditorController({
       getClient: () => this.client ?? null,
@@ -2089,8 +2240,26 @@ class GameRender extends Component {
     ;(globalThis as Record<string, unknown>).__OPENARCANUM_WORLDED__ = this.editorController
     this.uiRegistry = new UiExtensionRegistry(() => this.uiExtensionContext)
     ;(globalThis as Record<string, unknown>).OpenArcanumUI = this.uiRegistry
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const updateMenuViewportScale = () => {
+        const sidebarRaw = getComputedStyle(document.documentElement).getPropertyValue('--oa-dev-sidebar-width').trim()
+        const rightInset = Number.isFinite(parseFloat(sidebarRaw)) ? Math.max(0, Math.ceil(parseFloat(sidebarRaw))) : 0
+        const availW = Math.max(320, window.innerWidth - rightInset)
+        const availH = Math.max(240, window.innerHeight)
+        const scale = Math.max(0.5, Math.min(availW / 800, availH / 600))
+        document.documentElement.style.setProperty('--oa-menu-scale', scale.toFixed(4))
+        document.documentElement.style.setProperty('--oa-menu-right-inset', `${rightInset}px`)
+        document.documentElement.style.setProperty('--oa-menu-bottom-inset', '0px')
+      }
+      this.onMenuViewportResize = updateMenuViewportScale
+      updateMenuViewportScale()
+      window.addEventListener('resize', updateMenuViewportScale)
+      window.addEventListener('oa:dev-toolbar-layout', updateMenuViewportScale)
+      scheduleOnce('afterRender', updateMenuViewportScale)
+    }
     if (this.authenticMainMenu) {
       preloadLauncherUiSprites()
+      void this.refreshModSummary()
       void this.ensureConvertedPregenCatalogLoaded()
       const win = globalThis as Record<string, unknown>
       if (
@@ -2173,6 +2342,12 @@ class GameRender extends Component {
     this.startupAbort?.abort()
     this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
+    if (this.onMenuViewportResize) {
+      window.removeEventListener('resize', this.onMenuViewportResize)
+      window.removeEventListener('oa:dev-toolbar-layout', this.onMenuViewportResize)
+    }
+    this.unsubscribeLocaleChange?.()
+    this.unsubscribeLocaleChange = undefined
     if (typeof document !== 'undefined') {
       document.body.classList.remove('oa-sprite-hud-hidden')
       document.querySelector('[data-oa-epilogue-slideshow="true"]')?.remove()
@@ -3025,14 +3200,18 @@ class GameRender extends Component {
   }
 
   willDestroyElement() {
-    this.unsubscribeLocaleChange?.()
-    this.unsubscribeLocaleChange = undefined
     this.uiRegistry?.dispose()
     ;(globalThis as { OpenArcanumUI?: unknown }).OpenArcanumUI = undefined
     document.body.classList.remove('oa-sprite-hud-hidden')
     this.startupAbort?.abort()
     this.removeBeforeUnloadListener()
     if (this.onWindowResize) window.removeEventListener('resize', this.onWindowResize)
+    if (this.onMenuViewportResize) {
+      window.removeEventListener('resize', this.onMenuViewportResize)
+      window.removeEventListener('oa:dev-toolbar-layout', this.onMenuViewportResize)
+    }
+    this.unsubscribeLocaleChange?.()
+    this.unsubscribeLocaleChange = undefined
     const client = this.client || this.gameEngine?.client
     this.removeInteractionListeners()
     if (client) {

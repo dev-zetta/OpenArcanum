@@ -665,6 +665,11 @@ export function syncWorldTargetOverlay(b: AuthoritativeGuiBridge): void {
     if (!activeIds.has(id)) child.remove()
   }
 
+  const isDialogueActive = Boolean(
+    b.activeRetailDialogue ||
+      b.latestConversation?.status === 'ready' ||
+      b.controller.viewModel.snapshot?.activeDialogue?.pendingVote,
+  )
   for (const [id, item] of toRender) {
     let node = layer.querySelector<HTMLElement>(`[data-entity-id="${CSS.escape(id)}"]`)
     if (!node) {
@@ -689,6 +694,7 @@ export function syncWorldTargetOverlay(b: AuthoritativeGuiBridge): void {
     if (plate) {
       plate.style.left = `${item.screenX}px`
       plate.style.top = `${item.screenY}px`
+      plate.style.display = isDialogueActive ? 'none' : ''
     }
     if (nameEl) {
       const suffix = item.tone === 'corpse' ? ' (Corpse)' : item.tone === 'ally' ? ' (Ally)' : ''

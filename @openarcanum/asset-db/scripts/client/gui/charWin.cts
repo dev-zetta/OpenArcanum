@@ -19,12 +19,12 @@ const definition = {
     },
     attackIcon: {
       type: `icon`,
-      position: [27, 320],
+      position: [29, 318],
       sprite: `TotalAttack`,
     },
     defenseIcon: {
       type: `icon`,
-      position: [255, 320],
+      position: [254, 319],
       sprite: `TotalDefens`,
     },
 
@@ -37,7 +37,7 @@ const definition = {
     helmetSlot: {
       type: `inventory-slot`,
       visible: false,
-      position: [152, 107],
+      position: [151, 107],
       sprite: `CVRHelmet`,
     },
     rintSlot: {

@@ -510,6 +510,7 @@ export async function startGame(c: GameRender) {
           if (c.townmapOpen) c.closeTownmap()
           else if (c.townmapAvailable) c.openTownmap()
         },
+        openModManager: () => c.openModManager(),
         getSaveSlots: () => c.betaSaveSlots,
       })
       if (heroSelection) {
@@ -525,6 +526,7 @@ export async function startGame(c: GameRender) {
         const n = Number(String(raw ?? '').replace('%', ''))
         return Number.isFinite(n) ? Math.max(0, Math.min(1, n / 100)) : fallback
       }
+      c.guiBridge.gameOptions.module = c.menuOptions.module || c.guiBridge.gameOptions.module
       c.guiBridge.gameOptions.difficulty = c.menuOptions.difficulty || c.guiBridge.gameOptions.difficulty
       c.guiBridge.gameOptions.alwaysRun = c.menuOptions.alwaysRun || c.guiBridge.gameOptions.alwaysRun
       c.guiBridge.gameOptions.resolution = c.menuOptions.resolution || c.guiBridge.gameOptions.resolution

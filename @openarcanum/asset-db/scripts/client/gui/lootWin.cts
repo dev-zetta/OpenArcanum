@@ -25,12 +25,34 @@ const definition = {
     },
     takeAllBtn: {
       type: `button`,
-      position: [292, 340],
+      position: [278, 40],
       sprite: `TakeAllButt`,
       options: { tooltip: `Take All Items` },
       events: {
         click(this: WidgetInstance) {
           this.emitEvent(`oa:ui:lootTakeAll`)
+        },
+      },
+    },
+    scrollUpBtn: {
+      type: `button`,
+      position: [329, 136],
+      sprite: `scrllup`,
+      options: { tooltip: `Scroll Container Up` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:lootScroll`, -1)
+        },
+      },
+    },
+    scrollDownBtn: {
+      type: `button`,
+      position: [329, 374],
+      sprite: `scrlldwn`,
+      options: { tooltip: `Scroll Container Down` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:lootScroll`, 1)
         },
       },
     },

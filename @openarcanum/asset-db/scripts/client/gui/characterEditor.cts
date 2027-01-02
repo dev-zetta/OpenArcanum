@@ -11,7 +11,7 @@ const definition = {
 
   listeners: {
     ':switchTab': function (this: TabbedWidget, id: string) {
-      for (const tabId of [`skillsTab`, `disciplinesTab`, `spellsTab`]) {
+      for (const tabId of [`skillsTab`, `disciplinesTab`, `spellsTab`, `schemeTab`]) {
         const child = this.getChild(tabId)
         if (!child) continue
         if (tabId === id) {
@@ -74,7 +74,7 @@ const definition = {
     spellsTabBtn: {
       options: { tooltip: `16 Magick Colleges & Spells` },
       type: `button`,
-      position: [662, 11],
+      position: [663, 11],
       sprite: `charSpellsSkills`,
       events: {
         click(this: WidgetInstance) {
@@ -90,31 +90,37 @@ const definition = {
       options: { tooltip: `Auto-Level Character Scheme` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`oa:ui:autoLevelScheme`)
+          this.emitEvent(`characterEditor:switchTab`, `schemeTab`)
         },
       },
+    },
+
+    schemeTab: {
+      type: `group`,
+      visible: false,
+      position: [503, 63],
+      sprite: `schemerot`,
     },
 
     skillsTab: {
       type: `group`,
       visible: true,
-      position: [503, 62],
+      position: [503, 63],
       sprite: `SkillsWindow`,
       events: {
         created(this: WidgetInstance) {
-          const categories: readonly { id: string; label: string; button: string }[] = [
-            { id: `combat`, label: `Combat Skills`, button: `CombatBut` },
-            { id: `thieving`, label: `Thieving Skills`, button: `ThievingBut` },
-            { id: `social`, label: `Social Skills`, button: `SocialBut` },
-            { id: `tech`, label: `Technological Skills`, button: `TechnologicalBut` },
+          const categories: readonly { id: string; label: string; button: string; x: number }[] = [
+            { id: `combat`, label: `Combat Skills`, button: `CombatBut`, x: 21 },
+            { id: `thieving`, label: `Thieving Skills`, button: `ThievingBut`, x: 75 },
+            { id: `social`, label: `Social Skills`, button: `SocialBut`, x: 129 },
+            { id: `tech`, label: `Technological Skills`, button: `TechnologicalBut`, x: 185 },
           ]
-          let x = 21
           for (let i = 0; i < categories.length; i++) {
             const cat = categories[i]
             this.createChild({
               id: `skillCatBtn${i}`,
               type: `button`,
-              position: [x, 17],
+              position: [cat.x, 17],
               sprite: cat.button,
               options: { tooltip: cat.label },
               events: {
@@ -123,7 +129,6 @@ const definition = {
                 },
               },
             })
-            x += 54
           }
 
           const initialSkills: readonly [string, string][] = [
@@ -155,32 +160,26 @@ const definition = {
     disciplinesTab: {
       type: `group`,
       visible: false,
-      position: [503, 62],
+      position: [503, 63],
       sprite: `CharSkillTech`,
       events: {
         created(this: WidgetInstance) {
-          const disciplines: readonly { id: string; label: string; sprite: string }[] = [
-            { id: `herbology`, label: `Herbology`, sprite: `AnatomicalBut` },
-            { id: `electric`, label: `Electrical`, sprite: `ElectricalBut` },
-            { id: `gun-smithy`, label: `Gun Smithy`, sprite: `GunSmithyBut` },
-            { id: `smithy`, label: `Smithy`, sprite: `SmithyBut` },
-            { id: `chemistry`, label: `Chemistry`, sprite: `ChemistryBut` },
-            { id: `explosives`, label: `Explosives`, sprite: `ExplosivesBut` },
-            { id: `mechanical`, label: `Mechanical`, sprite: `MechanicalBut` },
-            { id: `therapeutics`, label: `Therapeutics`, sprite: `TherapeuticsBut` },
+          const disciplines: readonly { id: string; label: string; sprite: string; pos: [number, number] }[] = [
+            { id: `herbology`, label: `Herbology`, sprite: `AnatomicalBut`, pos: [8, 7] },
+            { id: `electric`, label: `Electrical`, sprite: `ElectricalBut`, pos: [62, 7] },
+            { id: `gun-smithy`, label: `Gun Smithy`, sprite: `GunSmithyBut`, pos: [117, 7] },
+            { id: `smithy`, label: `Smithy`, sprite: `SmithyBut`, pos: [171, 7] },
+            { id: `chemistry`, label: `Chemistry`, sprite: `ChemistryBut`, pos: [34, 29] },
+            { id: `explosives`, label: `Explosives`, sprite: `ExplosivesBut`, pos: [89, 29] },
+            { id: `mechanical`, label: `Mechanical`, sprite: `MechanicalBut`, pos: [143, 29] },
+            { id: `therapeutics`, label: `Therapeutics`, sprite: `TherapeuticsBut`, pos: [198, 29] },
           ]
-          let x = 8
-          let y = 8
           for (let i = 0; i < disciplines.length; i++) {
             const d = disciplines[i]
-            if (i === 4) {
-              x = 34
-              y = 30
-            }
             this.createChild({
               id: `discSwitch${i}`,
               type: `button`,
-              position: [x, y],
+              position: d.pos,
               sprite: d.sprite,
               options: { tooltip: d.label },
               events: {
@@ -189,7 +188,6 @@ const definition = {
                 },
               },
             })
-            x += 53
           }
         },
       },
@@ -198,12 +196,12 @@ const definition = {
     spellsTab: {
       type: `group`,
       visible: false,
-      position: [503, 62],
+      position: [503, 63],
       sprite: `CharSpells`,
       components: {
         spellsGroup: {
           type: `group`,
-          position: [13, 16],
+          position: [13, 15],
           events: {
             created(this: CollegeWidget) {
               const colleges: Record<string, { button: string; runePrefix: string }> = {
@@ -237,14 +235,12 @@ const definition = {
                 this.emitEvent(`oa:ui:spellClick`, this.currentCollege, index)
               }
 
-              let x = 0
-              let y = 0
+              const row1X = [0, 25, 50, 75, 100, 124, 149, 174] as const
+              const row2X = [12, 37, 62, 87, 112, 136, 161, 186] as const
               let idx = 0
               for (const [name, college] of Object.entries(colleges)) {
-                if (idx === 8) {
-                  x = 12
-                  y = 25
-                }
+                const x = idx < 8 ? row1X[idx]! : row2X[idx - 8]!
+                const y = idx < 8 ? 0 : 25
                 this.createChild({
                   id: `${name}Switch`,
                   type: `button`,
@@ -257,7 +253,6 @@ const definition = {
                     },
                   },
                 })
-                x += 25
                 idx++
               }
             },
@@ -268,7 +263,7 @@ const definition = {
 
     magicApt: {
       type: `text`,
-      position: [753, 66],
+      position: [753, 64],
       size: [28, 18],
       value: `0`,
       options: {
@@ -280,12 +275,13 @@ const definition = {
     aptNeedle: {
       type: `image`,
       position: [775, 220],
+      size: [14, 6],
       sprite: `MTApt`,
       style: { pointerEvents: `none`, zIndex: 12 },
     },
     techApt: {
       type: `text`,
-      position: [753, 365],
+      position: [753, 370],
       size: [28, 18],
       value: `0`,
       options: {

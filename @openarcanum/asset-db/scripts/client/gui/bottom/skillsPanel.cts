@@ -8,21 +8,21 @@ const definition = {
   visible: false,
 
   components: {
-    prowlSkillBtn: {
+    pickLockSkillBtn: {
       type: `button`,
-      position: [92, 21],
+      position: [32, 21],
       size: [32, 32],
-      sprite: `SKLConceal`,
-      options: { tooltip: `Prowl` },
+      sprite: `SKLPickLock`,
+      options: { tooltip: `Pick Locks` },
       events: {
         click(this: WidgetInstance) {
-          this.emitEvent(`oa:ui:useActiveSkill`, `prowl`)
+          this.emitEvent(`oa:ui:useActiveSkill`, `lockpick`)
         },
       },
     },
     pickPocketSkillBtn: {
       type: `button`,
-      position: [155, 21],
+      position: [95, 21],
       size: [32, 32],
       sprite: `SKLPickPocket`,
       options: { tooltip: `Pick Pocket` },
@@ -32,9 +32,21 @@ const definition = {
         },
       },
     },
+    prowlSkillBtn: {
+      type: `button`,
+      position: [158, 21],
+      size: [32, 32],
+      sprite: `SKLConceal`,
+      options: { tooltip: `Prowl` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:useActiveSkill`, `prowl`)
+        },
+      },
+    },
     trapsSkillBtn: {
       type: `button`,
-      position: [218, 21],
+      position: [221, 21],
       size: [32, 32],
       sprite: `SKLTraps`,
       options: { tooltip: `Spot & Disarm Traps` },
@@ -44,9 +56,21 @@ const definition = {
         },
       },
     },
+    healSkillBtn: {
+      type: `button`,
+      position: [284, 21],
+      size: [32, 32],
+      sprite: `SKLHeal`,
+      options: { tooltip: `Heal` },
+      events: {
+        click(this: WidgetInstance) {
+          this.emitEvent(`oa:ui:useActiveSkill`, `heal`)
+        },
+      },
+    },
     repairSkillBtn: {
       type: `button`,
-      position: [281, 21],
+      position: [347, 21],
       size: [32, 32],
       sprite: `SKLRepair`,
       options: { tooltip: `Repair` },

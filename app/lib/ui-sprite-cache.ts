@@ -125,6 +125,9 @@ export function getCachedImageElement(url: string | null | undefined): HTMLImage
 }
 
 const MAIN_MENU_URLS: readonly string[] = [
+  'asset://gui/sprites/mainmenuback_wide.png',
+  'asset://gui/sprites/optionsmenuback_wide.png',
+  'asset://gui/sprites/woodpanelback_wide.png',
   'asset://gui/sprites/mainmenuback.png',
   'asset://gui/sprites/optionsmenuback.png',
   'asset://gui/sprites/createcharacterbase.png',
@@ -135,6 +138,15 @@ const MAIN_MENU_URLS: readonly string[] = [
   'asset://gui/sprites/backbut.png',
   'asset://gui/sprites/nextbut.png',
   'asset://gui/sprites/lilcancel.png',
+  'asset://gui/sprites/mpoptionsbackground.png',
+  'asset://gui/sprites/mpcreatechatroombackground.png',
+  'asset://gui/sprites/mplyplaquea.png',
+  'asset://gui/sprites/mplyplaqueb.png',
+  'asset://gui/sprites/mupbut.png',
+  'asset://gui/sprites/mdnbut.png',
+  'asset://gui/sprites/mprefreshbutton.png',
+  'asset://gui/sprites/hktshon.png',
+  'asset://gui/sprites/hktshoff.png',
   'asset://gui/sprites/optionmultichoice.png',
   'asset://gui/sprites/sldrbuttlarrow.png',
   'asset://gui/sprites/sldrbuttrarrow.png',

@@ -72,11 +72,27 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
     ctx.selectedSchematicType === 'found',
   )
 
+  const prevCurlBtn = mgr.findWidget('schemaWin.prevBtn')
+  const nextCurlBtn = mgr.findWidget('schemaWin.nextBtn')
+
+  const discTabSprites: Readonly<Record<string, string>> = {
+    herbology: 'AnatomicalTab',
+    chemistry: 'ChemistryTab',
+    electric: 'ElectricalTab',
+    explosives: 'ExplosivesTab',
+    'gun-smithy': 'GunSmithyTab',
+    mechanical: 'MechanicalTab',
+    smithy: 'SmithyTab',
+    therapeutics: 'TheraputicsTab',
+  }
+
   // Original Arcanum.exe 1.0.7.4 Wine Oracle behavior:
   // When the hero has 0 learned degrees (or 0 found schematics) in the selected discipline,
-  // display the authentic Discipline Overview Splash Page (SchemTitle* watermark + SchematicCategory.json
-  // description + "1" and "2" placeholders in the red component frames).
+  // hide SchmLArrow / SchmRArrow and display the authentic Discipline Overview Splash Page
+  // (SchemTitle* watermark + discipline silhouette icon + SchematicCategory.json description + "1" and "2").
   if (knownList.length === 0) {
+    prevCurlBtn?.hide()
+    nextCurlBtn?.hide()
     const titleSprite = SCHEMATIC_DISCIPLINE_TITLE_SPRITE[ctx.selectedDiscipline] ?? 'Blankscheme'
     mgr.findWidget('schemaWin.schemeImage')?.setSprite(titleSprite)
     mgr.findWidget('schemaWin.schemeItem1')?.setSprite('SchemNOItem')
@@ -85,14 +101,19 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
       ctx.archiveSchematics?.categoryOverviewByDiscipline[ctx.selectedDiscipline] ??
       FALLBACK_DISCIPLINE_OVERVIEW[ctx.selectedDiscipline] ??
       FALLBACK_DISCIPLINE_OVERVIEW.herbology!
-    const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 230, top: 16, width: 448, height: 122 })
+    const tabSpr = mgr.getSprite(discTabSprites[ctx.selectedDiscipline] ?? 'AnatomicalTab')
+    const iconHtml =
+      tabSpr?.url
+        ? `<span style="display:inline-block;width:15px;height:21px;background:url('${escapeHtml(tabSpr.url)}') -7px -10px no-repeat;mix-blend-mode:multiply;filter:contrast(2.6) brightness(1.06);margin-right:7px;flex:0 0 15px"></span>`
+        : ''
+    const hdrHost = ensureOverlayHost(schemaWin, 'schema-header', { left: 224, top: 14, width: 454, height: 126 })
     if (hdrHost) {
       hdrHost.innerHTML = `
         <div class="oa-schema-hdr-box oa-schema-overview">
-          <div class="oa-schema-title-row">
-            <h4 class="oa-schema-title" style="font-size:20px">${escapeHtml(overview.name)}</h4>
+          <div class="oa-schema-title-row" style="justify-content:flex-start;align-items:center">
+            ${iconHtml}<h4 class="oa-schema-title" style="font-size:22px">${escapeHtml(overview.name)}</h4>
           </div>
-          <p class="oa-schema-desc" style="margin-top:4px;line-height:1.35">${escapeHtml(overview.description)}</p>
+          <p class="oa-schema-desc" style="margin-top:4px;line-height:1.35;font-weight:700;color:#14100a">${escapeHtml(overview.description)}</p>
         </div>`
     }
     const compHost = ensureOverlayHost(schemaWin, 'schema-components', { left: 579, top: 181, width: 99, height: 163 })
@@ -100,10 +121,10 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
       compHost.style.pointerEvents = 'none'
       compHost.innerHTML = `
         <div class="oa-schema-comp" style="top:0;height:66px;justify-content:center">
-          <span style="font-size:32px;font-weight:700;color:#111;font-family:Georgia,serif">1</span>
+          <span style="font-size:38px;font-weight:700;color:#0d0b08;font-family:Georgia,serif">1</span>
         </div>
         <div class="oa-schema-comp" style="top:96px;height:66px;justify-content:center">
-          <span style="font-size:32px;font-weight:700;color:#111;font-family:Georgia,serif">2</span>
+          <span style="font-size:38px;font-weight:700;color:#0d0b08;font-family:Georgia,serif">2</span>
         </div>`
     }
     return
@@ -114,6 +135,10 @@ export function renderSchematicsModal(ctx: SchematicsRendererHost): void {
   if (ctx.state.schematicPageIndex !== clampedPageIndex) {
     ctx.state.schematicPageIndex = clampedPageIndex
   }
+  if (list.length <= 1 || clampedPageIndex <= 0) prevCurlBtn?.hide()
+  else prevCurlBtn?.show()
+  if (list.length <= 1 || clampedPageIndex >= list.length - 1) nextCurlBtn?.hide()
+  else nextCurlBtn?.show()
   const current = list[clampedPageIndex] ?? list[0]
   if (!current) return
 

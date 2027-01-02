@@ -204,10 +204,15 @@
 .oa-mainmenu-backdrop {
   position: fixed;
   inset: 0;
-  background: #060504;
+  background: #010101;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding-right: var(--oa-menu-right-inset, 0px);
+  padding-bottom: var(--oa-menu-bottom-inset, 0px);
+  box-sizing: border-box;
+  overflow: hidden;
+  isolation: isolate;
   z-index: 100;
   // The .game-render host is pointer-transparent so the canvas and #gui can
   // receive world input; the out-of-game menus must opt back in, otherwise
@@ -215,12 +220,35 @@
   pointer-events: auto;
 }
 
-.oa-mainmenu-stage {
+.oa-mainmenu-stage,
+.oa-mainmenu-options-stage,
+.oa-saveload-stage,
+.oa-chargen-stage {
   position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  isolation: isolate;
+  transform: scale(var(--oa-menu-scale, 1));
+  transform-origin: center center;
+}
+
+.oa-mainmenu-stage {
   width: 800px;
   height: 600px;
-  background: url("asset://gui/sprites/mainmenuback.png") center / 800px 600px no-repeat;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -304px;
+    width: 1408px;
+    height: 600px;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      url("asset://gui/sprites/mainmenuback_wide.png") center / 1408px 600px no-repeat,
+      url("asset://gui/sprites/mainmenuback.png") center / 800px 600px no-repeat;
+  }
 }
 
 .oa-mainmenu-version {
@@ -307,11 +335,11 @@
 .oa-troika-menu-btn {
   background: transparent;
   border: none;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: "OA Display", "OA Serif", Georgia, "Times New Roman", serif;
   font-variant: small-caps;
-  font-size: 26px;
+  font-size: 25px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: #9e1b13;
   text-shadow: -1px -1px 0 rgba(235, 92, 72, 0.35), 1px 2px 3px rgba(0, 0, 0, 0.96);
   cursor: pointer;
@@ -322,8 +350,8 @@
     color: #f2321b;
     text-shadow: -1px -1px 0 rgba(255, 160, 140, 0.45), 0 0 8px rgba(242, 50, 27, 0.45), 1px 2px 3px #000;
 
-    .oa-bmp-text[data-bmp-hover-key] .oa-bmp-ch {
-      background-image: var(--oa-bmp-hover-url, var(--oa-bmp-url));
+    .oa-bmp-text[data-bmp-hover-key] {
+      color: var(--oa-bmp-hover-color, #f2321b);
     }
   }
   &:disabled {
@@ -449,6 +477,18 @@
   font-size: 12px;
   font-weight: 700;
   color: #e43b2c;
+
+  &--btn {
+    background: transparent;
+    border: none;
+    padding: 0 4px;
+    cursor: pointer;
+
+    &:hover {
+      color: #ff6955;
+      text-decoration: underline;
+    }
+  }
 }
 
 .oa-opt-arrow {
@@ -524,18 +564,20 @@
   height: 600px;
   display: flex;
   flex-direction: column;
-  border: 2px solid #b89347;
-  border-top-color: #dec079;
-  border-left-color: #cda95d;
-  border-right-color: #7d5f24;
-  border-bottom-color: #664c1b;
-  border-radius: 3px;
-  box-shadow:
-    0 0 0 1px #0d0a07,
-    0 0 0 5px #1d1712,
-    0 0 0 7px #9e7b36,
-    0 0 0 8px #0b0906,
-    0 22px 56px rgba(0, 0, 0, 0.92);
+  border: none;
+  box-shadow: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -304px;
+    width: 1408px;
+    height: 600px;
+    z-index: -1;
+    pointer-events: none;
+    background: url("asset://gui/sprites/woodpanelback_wide.png") center / 1408px 600px no-repeat;
+  }
 }
 
 .oa-chargen-top {
@@ -1043,7 +1085,7 @@
 .oa-chargen-stage--pregen {
   border: none;
   border-radius: 0;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.92);
+  box-shadow: none;
 }
 
 .oa-pregen-authentic {
@@ -1154,14 +1196,19 @@
   top: 158px;
   width: 424px;
   height: 214px;
-  padding: 8px 14px;
+  padding: 6px 12px;
   box-sizing: border-box;
   overflow-y: auto;
+  scrollbar-width: none;
   white-space: pre-line;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.36;
   color: #f4ebd0;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .oa-chargen-bottom--arrows {
@@ -1223,11 +1270,22 @@
 }
 
 .oa-mainmenu-options-stage {
-  position: relative;
   width: 800px;
   height: 600px;
-  background: url("asset://gui/sprites/optionsmenuback.png") center / 800px 600px no-repeat;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.9);
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -304px;
+    width: 1408px;
+    height: 600px;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      url("asset://gui/sprites/optionsmenuback_wide.png") center / 1408px 600px no-repeat,
+      url("asset://gui/sprites/optionsmenuback.png") center / 800px 600px no-repeat;
+  }
 }
 
 .oa-mainmenu-credits {
@@ -1325,10 +1383,10 @@
 }
 
 .oa-world-dialogue-box--retail {
-  background: rgba(12, 10, 7, 0.42);
-  border-radius: 2px;
-  padding: 6px 10px;
-  gap: 4px;
+  background: transparent;
+  border-radius: 0;
+  padding: 4px 8px;
+  gap: 3px;
 }
 
 .oa-drum-npc-status {

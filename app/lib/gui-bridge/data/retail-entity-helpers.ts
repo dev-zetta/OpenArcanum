@@ -48,8 +48,16 @@ export function ensureRetailRuleTables(b: AuthoritativeGuiBridge): void {
       .catch(() => null),
   ]).then(([descRaw, invRaw, notesRaw, areasRaw, qlogRaw]) => {
     if (b.disposed) return
+    const mk2ExpansionDescriptions: Record<string, string> = {
+      '15220': 'Reaper Arachnid Mk.II',
+      '15221': 'Dreadnought Automaton Mk.II',
+      '28490': 'Reaper Arachnid Mk.II',
+      '28491': 'Dreadnought Automaton Mk.II',
+    }
     if (descRaw && typeof descRaw === 'object' && !Array.isArray(descRaw)) {
-      b.retailDescriptions = descRaw as Record<string, string>
+      b.retailDescriptions = { ...mk2ExpansionDescriptions, ...(descRaw as Record<string, string>) }
+    } else {
+      b.retailDescriptions = { ...mk2ExpansionDescriptions, ...b.retailDescriptions }
     }
     if (invRaw && typeof invRaw === 'object' && !Array.isArray(invRaw)) {
       b.retailInvenSources = invRaw as Record<
@@ -928,6 +936,12 @@ function resolveSummonVisualSpec(ally: { readonly name: string; readonly kind: s
   }
   if (low.includes('demon') || low.includes('fiend') || ally.kind === 'demon') {
     return { type: 'Monster', name: 'GreaterDemon', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('dreadnought') || (low.includes('automaton') && /mk\.?\s*(?:ii|2)/i.test(low))) {
+    return { type: 'Monster', name: 'AutomatonMk2', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
+  }
+  if (low.includes('reaper arachnid') || ((low.includes('arachnid') || low.includes('spider')) && /mk\.?\s*(?:ii|2)/i.test(low))) {
+    return { type: 'Monster', name: 'MechanicalSpiderMk2', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }
   }
   if (low.includes('automaton') || ally.kind === 'automaton') {
     return { type: 'Monster', name: 'Automaton', armor: 'Underwear', shield: 'None', weapon: 'Unarmed', animation: 'Stand' }

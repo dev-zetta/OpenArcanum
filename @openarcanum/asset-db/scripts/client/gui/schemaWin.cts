@@ -81,7 +81,7 @@ const definition = {
     },
     nextBtn: {
       type: `button`,
-      position: [685, 16],
+      position: [687, 16],
       sprite: `SchmRArrow`,
       options: { tooltip: `Next Schematic` },
       events: {
@@ -93,7 +93,7 @@ const definition = {
 
     prevBtn: {
       type: `button`,
-      position: [206, 16],
+      position: [204, 16],
       sprite: `SchmLArrow`,
       options: { tooltip: `Previous Schematic` },
       events: {
@@ -141,8 +141,9 @@ const definition = {
 
     combinePrevBtn: {
       type: `button`,
-      position: [38, 338],
-      sprite: `sldrbuttlarrow`,
+      position: [35, 331],
+      size: [28, 28],
+      style: { background: `transparent`, border: `none`, boxShadow: `none` },
       options: { tooltip: `Previous Schematic` },
       events: {
         click(this: WidgetInstance) {
@@ -153,8 +154,9 @@ const definition = {
 
     combineNextBtn: {
       type: `button`,
-      position: [134, 338],
-      sprite: `sldrbuttrarrow`,
+      position: [135, 331],
+      size: [28, 28],
+      style: { background: `transparent`, border: `none`, boxShadow: `none` },
       options: { tooltip: `Next Schematic` },
       events: {
         click(this: WidgetInstance) {

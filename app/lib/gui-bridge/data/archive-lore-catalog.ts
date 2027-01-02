@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { onLocaleChange } from '../../i18n'
+import { fetchLocalizedAssetJson } from '../../locale-content-overlay'
 /**
  * Archive-first retail lore, quest, reputation, blessing/curse, story-state,
  * and written-library loader.
@@ -116,11 +118,15 @@ const EMPTY_LORE: LoadedArchiveLore = Object.freeze({
 let cachedLorePromise: Promise<LoadedArchiveLore> | null = null
 let cachedLoreSync: LoadedArchiveLore = EMPTY_LORE
 
+onLocaleChange(() => {
+  cachedLorePromise = null
+  void loadArchiveLoreCatalog()
+})
+
 async function fetchJsonSafe(url: string): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch(url)
-    if (!res.ok) return null
-    return (await res.json()) as Record<string, unknown>
+    const doc = await fetchLocalizedAssetJson(url)
+    return doc && typeof doc === 'object' ? (doc as Record<string, unknown>) : null
   } catch {
     return null
   }

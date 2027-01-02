@@ -6,6 +6,7 @@ import type { CharacterState, EquipmentSlot, GameClient, InventoryState, ItemRow
 import { deriveCreatedStats } from '../../../../@openarcanum/agate/src/shared/character/CharacterCreation'
 import type { OamodItemCombatStats } from '../data/archive-prototype-catalog'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { getLocale, t } from '../../i18n'
 import { computeOracleFollowerProgression } from '../actions/oracle-follower-progression'
 import { aggregateActiveEffectModifiers, type TimedGameplayBuff } from '../actions/oracle-timed-effects'
 import { computeDisciplineManualBonus, type LoadedArchiveSchematics } from '../data/archive-schematic-catalog'
@@ -45,7 +46,7 @@ export interface CharacterSheetRendererHost {
   readonly archiveSchematics: LoadedArchiveSchematics | null
   readonly completedPaganAltars: ReadonlySet<string>
   readonly recruitedFollowerOrders: ReadonlyMap<string, 'follow' | 'wait' | 'back-off'>
-  readonly selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab'
+  readonly selectedCharMainTab: 'skillsTab' | 'disciplinesTab' | 'spellsTab' | 'schemeTab'
   readonly selectedCollege: string
   readonly selectedDiscipline: string
   readonly selectedPortraitBase: string
@@ -140,6 +141,39 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
   const effAptitude = compProf ? compProf.aptitude : vm.aptitude
   const effLevel = compProg ? compProg.level : heroLv
 
+  // Localized attribute & alignment dial overlays for CharMaint.png:
+  // In English (`en`), leave the original silver carved glyphs on CharMaint.png 100% untouched (zero overlay boxes).
+  // In non-English locales, cover the full carved glyph bounds with seamless dark wood grain before drawing localized abbreviations.
+  const statLabelsHost = ensureOverlayHost(charEd, 'char-baked-stat-labels', { left: 0, top: 0, width: 320, height: 270 })
+  if (statLabelsHost) {
+    const isNonEn = getLocale() !== 'en'
+    if (!isNonEn) {
+      setOverlayHtml(statLabelsHost, '')
+    } else {
+      const statLabelSpecs: readonly { readonly key: Parameters<typeof t>[0]; readonly left: number; readonly top: number; readonly width: number; readonly height: number }[] = [
+        { key: 'char.stat.st', left: 118, top: 110, width: 50, height: 30 },
+        { key: 'char.stat.cn', left: 118, top: 150, width: 50, height: 32 },
+        { key: 'char.stat.dx', left: 118, top: 191, width: 50, height: 30 },
+        { key: 'char.stat.be', left: 118, top: 231, width: 50, height: 30 },
+        { key: 'char.stat.in', left: 256, top: 110, width: 54, height: 30 },
+        { key: 'char.stat.wp', left: 256, top: 150, width: 54, height: 32 },
+        { key: 'char.stat.pe', left: 256, top: 191, width: 54, height: 30 },
+        { key: 'char.stat.ch', left: 256, top: 231, width: 54, height: 30 },
+      ]
+      const statLabelsHtml = `
+        <div class="oa-char-stat-labels is-localized" aria-hidden="true">
+          ${statLabelSpecs
+            .map(
+              s =>
+                `<span class="oa-char-stat-abbr" style="left:${s.left}px;top:${s.top}px;width:${s.width}px;height:${s.height}px">${escapeHtml(t(s.key))}</span>`,
+            )
+            .join('')}
+          <span class="oa-char-align-abbr" style="left:43px;top:150px;width:28px;height:13px">${escapeHtml(t('char.alignDial'))}</span>
+        </div>`
+      setOverlayHtml(statLabelsHost, statLabelsHtml)
+    }
+  }
+
   // Top Identity Plaque (`[134, 14]`, 354x68): 64x64 Portrait inside nameplate + authentic 2-column bio (matching parity-char-open.png)
   const idHost = ensureOverlayHost(charEd, 'identity-plaque', { left: 134, top: 14, width: 354, height: 68 })
   if (idHost) {
@@ -159,14 +193,14 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             <div class="oa-char-nameplate-title"><span>${compNameBmp}</span>${gambitBtn}</div>
             <div class="oa-char-nameplate-cols">
               <div>
-                <div>Level: ${effLevel}</div>
-                <div>Scheme: <strong class="oa-char-cp-val">${escapeHtml(compProf.schemeTitle.split(' ')[0] ?? 'Auto')}</strong></div>
-                <div>Order: ${escapeHtml((ctx.recruitedFollowerOrders.get(compProf.name) ?? 'follow').toUpperCase())}</div>
+                <div>${escapeHtml(t('char.level'))}: ${effLevel}</div>
+                <div>${escapeHtml(t('char.scheme'))}: <strong class="oa-char-cp-val">${escapeHtml(compProf.schemeTitle.split(' ')[0] ?? 'Auto')}</strong></div>
+                <div>${escapeHtml(t('char.order'))}: ${escapeHtml((ctx.recruitedFollowerOrders.get(compProf.name) ?? 'follow').toUpperCase())}</div>
               </div>
               <div>
-                <div>Race: ${escapeHtml(compProf.race)}</div>
-                <div>Gender: ${escapeHtml(compProf.gender)}</div>
-                <div>Age: ${compProf.age}</div>
+                <div>${escapeHtml(t('char.race'))}: ${escapeHtml(compProf.race)}</div>
+                <div>${escapeHtml(t('char.gender'))}: ${escapeHtml(compProf.gender)}</div>
+                <div>${escapeHtml(t('char.age'))}: ${compProf.age}</div>
               </div>
             </div>
           </div>
@@ -208,14 +242,14 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
             </div>
             <div class="oa-char-nameplate-cols">
               <div>
-                <div>Level: ${lv}</div>
-                <div>Points: <strong class="oa-char-cp-val">${cp}</strong></div>
-                <div>XP Next: ${xpNext}</div>
+                <div>${escapeHtml(t('char.level'))}: ${lv}</div>
+                <div>${escapeHtml(t('char.points'))}: <strong class="oa-char-cp-val">${cp}</strong></div>
+                <div>${escapeHtml(t('char.xpNext'))}: ${xpNext}</div>
               </div>
               <div>
-                <div>Race: ${escapeHtml(ctx.heroIdentity.race)}</div>
-                <div>Gender: ${escapeHtml(ctx.heroIdentity.gender)}</div>
-                <div>Age: ${ctx.heroIdentity.age}</div>
+                <div>${escapeHtml(t('char.race'))}: ${escapeHtml(ctx.heroIdentity.race)}</div>
+                <div>${escapeHtml(t('char.gender'))}: ${escapeHtml(ctx.heroIdentity.gender)}</div>
+                <div>${escapeHtml(t('char.age'))}: ${ctx.heroIdentity.age}</div>
               </div>
             </div>
           </div>
@@ -413,48 +447,51 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     const fireRes = clampRes(gearFire)
     const poisonRes = clampRes(Math.max(0, 5 * (cn - 4)) + racialPoison + gearPoison)
     const elecRes = clampRes(gearElec)
-    const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Derived Stats', {
+    const derivedHdr = renderBitmapTextHtml(mgr, 'morph15font', t('char.derivedStats'), {
       color: '#ffffff',
       align: 'center',
     })
-    const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', 'Resistance', { color: '#ffffff', align: 'center' })
+    const resistHdr = renderBitmapTextHtml(mgr, 'morph15font', t('char.resistance'), {
+      color: '#ffffff',
+      align: 'center',
+    })
     derivedHost.innerHTML = `
       <div class="oa-char-derived-3col">
         <div class="oa-char-derived-left">
           <div class="oa-char-derived-hdr">${derivedHdr}</div>
           <div class="oa-char-derived-pair">
             <div class="oa-char-derived-col">
-              <div>Carry Weight: ${carryCap}</div>
-              <div>Damage Bonus: ${dmgBonus}</div>
-              <div>AC Adjustment: ${acAdj}</div>
-              <div>Speed: ${spd}</div>
+              <div>${escapeHtml(t('char.carryWeight'))}: ${carryCap}</div>
+              <div>${escapeHtml(t('char.damageBonus'))}: ${dmgBonus}</div>
+              <div>${escapeHtml(t('char.acAdjustment'))}: ${acAdj}</div>
+              <div>${escapeHtml(t('char.speed'))}: ${spd}</div>
             </div>
             <div class="oa-char-derived-col">
-              <div>Heal Rate: ${healRate}</div>
-              <div>Poison Recovery: ${poisRec}</div>
-              <div>Reaction Modifier: ${reactMod}</div>
-              <div class="oa-char-scheme-line" title="${compProf ? escapeHtml(compProf.schemeTitle) : ''}">${compProf ? `Scheme: ${escapeHtml(compProf.schemeTitle)}` : `Max Followers: ${maxFol}`}</div>
+              <div>${escapeHtml(t('char.healRate'))}: ${healRate}</div>
+              <div>${escapeHtml(t('char.poisonRecovery'))}: ${poisRec}</div>
+              <div>${escapeHtml(t('char.reactionModifier'))}: ${reactMod}</div>
+              <div class="oa-char-scheme-line" title="${compProf ? escapeHtml(compProf.schemeTitle) : ''}">${compProf ? `${escapeHtml(t('char.scheme'))}: ${escapeHtml(compProf.schemeTitle)}` : `${escapeHtml(t('char.maxFollowers'))}: ${maxFol}`}</div>
             </div>
           </div>
         </div>
         <div class="oa-char-derived-right">
           <div class="oa-char-derived-hdr">${resistHdr}</div>
           <div class="oa-char-derived-col">
-            <div>Damage: ${dmgRes}</div>
-            <div>Magick: ${mr}</div>
-            <div>Fire: ${fireRes}</div>
-            <div>Poison: ${poisonRes}</div>
-            <div>Electrical: ${elecRes}</div>
+            <div>${escapeHtml(t('char.res.damage'))}: ${dmgRes}</div>
+            <div>${escapeHtml(t('char.res.magick'))}: ${mr}</div>
+            <div>${escapeHtml(t('char.res.fire'))}: ${fireRes}</div>
+            <div>${escapeHtml(t('char.res.poison'))}: ${poisonRes}</div>
+            <div>${escapeHtml(t('char.res.electrical'))}: ${elecRes}</div>
           </div>
         </div>
       </div>`
   }
 
-  // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab`) + sub-category active buttons
-  for (const tabId of ['skillsTab', 'disciplinesTab', 'spellsTab'] as const) {
+  // Active Right-Hand Tab (`skillsTab` | `disciplinesTab` | `spellsTab` | `schemeTab`) + sub-category active buttons
+  for (const tabId of ['skillsTab', 'disciplinesTab', 'spellsTab', 'schemeTab'] as const) {
     const tabGroup = mgr.findWidget(`characterEditor.${tabId}`) ?? mgr.findWidget(tabId)
     if (tabGroup) {
-      if (ctx.selectedCharMainTab === tabId) tabGroup.show()
+      if ((ctx.selectedCharMainTab as string) === tabId) tabGroup.show()
       else tabGroup.hide()
     }
   }
@@ -466,6 +503,9 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
   )
   ;(mgr.findWidget('characterEditor.spellsTabBtn') as GuiButton | undefined)?.setActiveState(
     ctx.selectedCharMainTab === 'spellsTab',
+  )
+  ;(mgr.findWidget('characterEditor.schemaSkillsTabBtn') as GuiButton | undefined)?.setActiveState(
+    (ctx.selectedCharMainTab as string) === 'schemeTab',
   )
 
   const skillCatOrder = ['combat', 'thieving', 'social', 'tech'] as const
@@ -544,10 +584,11 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
 
   if (ctx.selectedCharMainTab === 'spellsTab') {
     charEd.element?.setAttribute('data-arcanum-window', 'spells')
-    rightOverlay.style.left = '518px'
-    rightOverlay.style.top = '144px'
-    rightOverlay.style.width = '210px'
-    rightOverlay.style.height = '234px'
+    // Exact CharSpells 5 stone icon sockets on CharMaint (y_modal = 41): left = 521, top = 145 + [0, 48, 95, 143, 190]
+    rightOverlay.style.left = '521px'
+    rightOverlay.style.top = '145px'
+    rightOverlay.style.width = '207px'
+    rightOverlay.style.height = '230px'
     rightOverlay.style.display = 'block'
     const spells = ArcanumHudController.catalogs.spells.filter(s => s.college === ctx.selectedCollege)
     const known = new Set(compProf ? compProf.knownSpellNames : (snap?.actor.knownSpells ?? []))
@@ -555,28 +596,32 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     const allFiveKnown = spells.length >= 5 && spells.slice(0, 5).every(sp => isSpellKnownInSet(known, sp))
     const firstUnknownIdx = spells.findIndex(sp => !isSpellKnownInSet(known, sp))
     const minLevels = [1, 1, 5, 10, 15] as const
+    const slotTops = [0, 48, 95, 143, 190] as const
+    const archiveSpells = getLoadedArchiveLoreSync().spells
     rightOverlay.innerHTML = `
-      <div class="oa-char-spells-tree" title="${escapeHtml(allFiveKnown && collegeInfo?.mastery ? collegeInfo.mastery : collegeInfo?.description ?? '')}">
+      <div class="oa-char-spells-tree oa-char-spells-tree--exact" title="${escapeHtml(allFiveKnown && collegeInfo?.mastery ? collegeInfo.mastery : collegeInfo?.description ?? '')}">
         ${spells
           .slice(0, 5)
           .map((sp, idx) => {
             const isKnown = isSpellKnownInSet(known, sp)
             const isNext = !compProf && !isKnown && (idx === firstUnknownIdx || (firstUnknownIdx === -1 && idx === 0))
             const minLv = minLevels[idx] ?? 15
+            const rowTop = slotTops[idx] ?? idx * 48
+            const retailSpellName = archiveSpells[String(sp.spellId)]?.name ?? sp.name
             const spellIconUrl = ctx.resolveSpellIconUrl(sp.college, idx + 1)
             const slotBgUrl = isNext ? addPlusUrl : spellIconUrl
             const titleColor = isKnown ? '#ffffff' : isNext ? '#f4d258' : '#8a8680'
-            const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', sp.name, { color: titleColor })
-            const archiveDesc = resolveRetailSpellDescription(sp.name) ?? resolveRetailSpellDescription(sp.spellId) ?? ''
+            const titleBmp = renderBitmapTextHtml(mgr, 'morph15font', retailSpellName, { color: titleColor })
+            const archiveDesc = resolveRetailSpellDescription(retailSpellName) ?? resolveRetailSpellDescription(sp.spellId) ?? ''
             const effFatigue = allFiveKnown ? Math.max(1, Math.floor(sp.fatigueCost / 2)) : sp.fatigueCost
-            const tooltip = `${sp.name} (${effFatigue} FT${allFiveKnown ? ' — Mastered 50%' : ''})${archiveDesc ? ` — ${archiveDesc}` : ''}${compProf ? '' : ` — Click to ${isKnown ? 'Cast' : 'Learn'}`}`
-            return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}">
+            const tooltip = `${retailSpellName} (${effFatigue} FT${allFiveKnown ? ' — Mastered 50%' : ''})${archiveDesc ? ` — ${archiveDesc}` : ''}${compProf ? '' : ` — Click to ${isKnown ? 'Cast' : 'Learn'}`}`
+            return `<div class="oa-spell-row oa-char-spell-tree-row${isKnown ? ' is-known' : isNext ? ' is-next' : ' is-locked'}" style="position:absolute;left:0;top:${rowTop}px;width:207px;height:32px">
             <button type="button" class="oa-char-tree-icon-btn" ${compProf ? '' : `data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}"`} style="${slotBgUrl ? `background-image:url('${escapeHtml(slotBgUrl)}')` : ''}" title="${escapeHtml(tooltip)}"></button>
             <button type="button" class="oa-char-tree-text-btn" ${compProf ? '' : `data-spell-act="${sp.spellId}" data-spell-known="${isKnown ? '1' : '0'}"`}>
               <span class="oa-char-tree-title">${titleBmp}</span>
               <span class="oa-char-tree-sub">Minimum Level: ${minLv}</span>
             </button>
-            ${compProf ? '' : `<button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(sp.name)}" title="Bind ${escapeHtml(sp.name)} to Quickslot">+</button>`}
+            ${compProf ? '' : `<button type="button" class="oa-char-tree-bind" data-action="arcanum-bind-spell" data-bind-id="${sp.spellId}" data-bind-name="${escapeHtml(retailSpellName)}" title="Bind ${escapeHtml(retailSpellName)} to Quickslot">+</button>`}
           </div>`
           })
           .join('')}
@@ -600,8 +645,8 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
   } else if (ctx.selectedCharMainTab === 'disciplinesTab') {
     charEd.element?.setAttribute('data-arcanum-window', 'character')
     rightOverlay.style.left = '511px'
-    rightOverlay.style.top = '126px'
-    rightOverlay.style.width = '219px'
+    rightOverlay.style.top = '127px'
+    rightOverlay.style.width = '218px'
     rightOverlay.style.height = '254px'
     rightOverlay.style.display = 'block'
     const learnedDegrees = compProf
@@ -641,9 +686,21 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
       if (/^\d+$/.test(leaf)) return fallback
       return leaf.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
     }
+    const discTabSprites: Readonly<Record<string, string>> = {
+      herbology: 'AnatomicalTab',
+      chemistry: 'ChemistryTab',
+      electric: 'ElectricalTab',
+      explosives: 'ExplosivesTab',
+      'gun-smithy': 'GunSmithyTab',
+      mechanical: 'MechanicalTab',
+      smithy: 'SmithyTab',
+      therapeutics: 'TheraputicsTab',
+    }
+    const techIconUrl = mgr.getSprite(discTabSprites[ctx.selectedDiscipline] ?? 'AnatomicalTab')?.url ?? null
     rightOverlay.innerHTML = `
       <div class="oa-char-tech-tree" title="${escapeHtml(discDesc)}">
         <div class="oa-char-tech-hdr">
+          <span class="oa-char-tech-hdr-icon" style="${techIconUrl ? `background-image:url('${escapeHtml(techIconUrl)}')` : ''}"></span>
           <span class="oa-char-tech-hdr-title">${escapeHtml(discPretty)} ${degreeTitle}</span>
           <span class="oa-char-tech-hdr-score">${expertise}</span>
         </div>
@@ -670,6 +727,41 @@ export function renderCharacterSheetModal(ctx: CharacterSheetRendererHost): void
     rightOverlay.querySelector<HTMLButtonElement>('[data-learn-disc]')?.addEventListener('click', e => {
       e.stopPropagation()
       void ctx.learnTechDiscipline(ctx.selectedDiscipline)
+    })
+  } else if ((ctx.selectedCharMainTab as string) === 'schemeTab') {
+    charEd.element?.setAttribute('data-arcanum-window', 'character')
+    rightOverlay.style.left = '516px'
+    rightOverlay.style.top = '78px'
+    rightOverlay.style.width = '209px'
+    rightOverlay.style.height = '296px'
+    rightOverlay.style.display = 'block'
+    const schemes = ArcanumHudController.catalogs.autoLevelSchemes
+    const liveCp = ctx.latestCharacter?.supported ? ctx.latestCharacter.unspentPoints : 0
+    const cp = snap?.actor.unspentPoints ?? liveCp
+    rightOverlay.innerHTML = `
+      <div class="oa-char-scheme-panel">
+        <div class="oa-char-scheme-panel-hdr">${renderBitmapTextHtml(mgr, 'morph15font', t('char.scheme'), { color: '#ffffff', align: 'center' })}</div>
+        <div class="oa-char-scheme-panel-list">
+          ${schemes
+            .map(s => {
+              const active = s.id === ctx.state.selectedSchemeId
+              return `<button type="button" class="oa-char-scheme-row${active ? ' is-selected' : ''}" data-pick-scheme="${escapeHtml(s.id)}">${escapeHtml(s.name)}</button>`
+            })
+            .join('')}
+        </div>
+      </div>`
+    rightOverlay.querySelectorAll<HTMLButtonElement>('[data-pick-scheme]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation()
+        const id = btn.getAttribute('data-pick-scheme')
+        if (!id) return
+        ctx.state.selectedSchemeId = id
+        if (cp > 0 && !compProf) {
+          void ctx.applyHeroAutoLevelScheme(id)
+        } else {
+          ctx.scheduleSync(0)
+        }
+      }
     })
   } else {
     charEd.element?.setAttribute('data-arcanum-window', 'character')

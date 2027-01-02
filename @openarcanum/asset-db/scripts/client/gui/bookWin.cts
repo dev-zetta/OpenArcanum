@@ -26,7 +26,7 @@ const definition = {
     prevPageBtn: {
       type: `button`,
       sprite: `PageTurnL`,
-      position: [26, 356],
+      position: [53, 338],
       options: { tooltip: `Previous Page` },
       events: {
         click(this: WidgetInstance) {
@@ -37,7 +37,7 @@ const definition = {
     nextPageBtn: {
       type: `button`,
       sprite: `PageTurnR`,
-      position: [494, 356],
+      position: [495, 337],
       options: { tooltip: `Next Page` },
       events: {
         click(this: WidgetInstance) {
@@ -70,7 +70,7 @@ const definition = {
       this.onTabClick = (_index: number) => {}
 
       const x = 531
-      let y = 43
+      let y = 42
       for (let i = 0; i < tabs.length; i++) {
         const tab = tabs[i]
         this.createChild({
@@ -85,7 +85,7 @@ const definition = {
             },
           },
         })
-        y += 45
+        y += 46
       }
     },
   },

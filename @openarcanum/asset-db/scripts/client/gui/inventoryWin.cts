@@ -13,7 +13,7 @@ const definition = {
   components: {
     sortBtn: {
       type: `button`,
-      sprite: `InvenLilButt`,
+      sprite: `tinybutt`,
       position: [405, 197],
       options: { tooltip: `Auto-Sort Inventory` },
       events: {

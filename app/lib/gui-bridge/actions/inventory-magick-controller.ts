@@ -2270,20 +2270,26 @@ export function deployMechanicalConstruct(b: AuthoritativeGuiBridge,
   }
   const labelSrc = (foundItem?.label ?? queryOrKind).trim()
   const lower = labelSrc.toLowerCase()
+  const isMk2 = /dreadnought|reaper arachnid|mk\.?\s*(?:ii|2)/i.test(lower)
   const spec: {
     readonly name: string
     readonly kind: SummonedConstructAlly['kind']
     readonly hp: number
     readonly dmg: number
     readonly port: string
+    readonly protoId: number
   } =
-    lower.includes('medical') || lower.includes('physician')
-      ? { name: 'Medical Arachnid', kind: 'arachnid', hp: 58, dmg: 11, port: 'npcmag' }
-      : lower.includes('poison') || lower.includes('venom')
-        ? { name: 'Poisonous Arachnid', kind: 'arachnid', hp: 62, dmg: 16, port: 'npcseb' }
-        : lower.includes('arachnid')
-          ? { name: 'Mechanical Arachnid', kind: 'arachnid', hp: 54, dmg: 14, port: 'npcmag' }
-          : { name: 'Steam Automaton', kind: 'automaton', hp: 96, dmg: 22, port: 'npcmag' }
+    isMk2 && (lower.includes('arachnid') || lower.includes('spider') || lower.includes('reaper'))
+      ? { name: 'Reaper Arachnid Mk.II', kind: 'arachnid', hp: 170, dmg: 32, port: 'npcseb', protoId: 15240 }
+      : isMk2
+        ? { name: 'Dreadnought Automaton Mk.II', kind: 'automaton', hp: 260, dmg: 44, port: 'npcmag', protoId: 15241 }
+        : lower.includes('medical') || lower.includes('physician')
+          ? { name: 'Medical Arachnid', kind: 'arachnid', hp: 58, dmg: 11, port: 'npcmag', protoId: 15196 }
+          : lower.includes('poison') || lower.includes('venom')
+            ? { name: 'Poisonous Arachnid', kind: 'arachnid', hp: 62, dmg: 16, port: 'npcseb', protoId: 15112 }
+            : lower.includes('arachnid') || lower.includes('spider')
+              ? { name: 'Mechanical Arachnid', kind: 'arachnid', hp: 54, dmg: 14, port: 'npcmag', protoId: 15208 }
+              : { name: 'Steam Automaton', kind: 'automaton', hp: 96, dmg: 22, port: 'npcmag', protoId: 15210 }
   const allyId = `construct:${spec.kind}:${Date.now()}`
   b.summonedAllies.push({
     id: allyId,
@@ -2299,7 +2305,7 @@ export function deployMechanicalConstruct(b: AuthoritativeGuiBridge,
             label: spec.name,
             quantity: 1,
             type: 'Generic',
-            prototypeId: spec.kind === 'automaton' ? 15210 : 15208,
+            prototypeId: spec.protoId,
           },
         }),
     hp: spec.hp,

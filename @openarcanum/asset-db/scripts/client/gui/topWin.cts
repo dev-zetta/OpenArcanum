@@ -108,17 +108,6 @@ const definition = {
         max: 100,
         min: 0,
       },
-      events: {
-        click(this: WidgetInstance) {
-          this.emitEvent(`oa:ui:toggleWindow`, `saves`)
-        },
-      },
-    },
-    timeNeedle: {
-      type: `image`,
-      position: [710, 4],
-      sprite: `TimePnts`,
-      style: { pointerEvents: `none` },
     },
   },
 } satisfies WidgetDefinition

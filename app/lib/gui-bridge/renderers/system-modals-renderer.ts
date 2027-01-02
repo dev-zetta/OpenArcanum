@@ -2,6 +2,7 @@
 import type { ArcanumHudController, CombatModeKind } from '@openarcanum/agate/browser'
 import type { GameClient } from '../../../types/runtime'
 import { renderBitmapTextHtml } from '../../arcanum-bitmap-font'
+import { cycleLocale, getLocaleDisplayName, t, translateOptionValue } from '../../i18n'
 import { ensureOverlayHost, escapeHtml, setOverlayHtml } from '../dom-helpers'
 import { annotateHtmlWithLoreCodex } from '../data/lore-codex-and-tags'
 import { getLoadedArchiveLoreSync } from '../data/archive-lore-catalog'
@@ -62,8 +63,8 @@ export function renderFateModal(ctx: SystemModalsRendererHost): void {
   const fateWin = ctx.client.guiManager.findWidget('fateWin')
   if (!fateWin) return
   fateWin.element?.setAttribute('data-arcanum-window', 'fate')
-  // Ghidra fate_ui_create (0x0056fc70): 12 options at 18px vertical pitch
-  const host = ensureOverlayHost(fateWin, 'fate-powers', { left: 11, top: 3, width: 228, height: 226 })
+  // Ghidra fate_ui_create (0x0056fc70): 12 options with fatebut (18x13) at 18px vertical pitch over FateBase.png
+  const host = ensureOverlayHost(fateWin, 'fate-powers', { left: 9, top: 4, width: 238, height: 218 })
   if (!host) return
 
   const snap = ctx.controller.viewModel.snapshot
@@ -89,7 +90,7 @@ export function renderFateModal(ctx: SystemModalsRendererHost): void {
       ${powers
         .map(
           ([act, label]) =>
-            `<button type="button" class="oa-oracle-menu-row${queued === act ? ' is-active' : ''}" data-fate-act="${act}">${escapeHtml(label)}</button>`,
+            `<button type="button" class="oa-oracle-menu-row${queued === act ? ' is-active' : ''}" data-fate-act="${act}"><span class="oa-oracle-fatebut" aria-hidden="true"></span><span>${escapeHtml(label)}</span></button>`,
         )
         .join('')}
     </div>`
@@ -107,8 +108,8 @@ export function renderRestModal(ctx: SystemModalsRendererHost): void {
   const restWin = ctx.client.guiManager.findWidget('restWin')
   if (!restWin) return
   restWin.element?.setAttribute('data-arcanum-window', 'rest')
-  // Ghidra sleep_ui_create (0x0057b4f0): 8 options at 18px vertical pitch starting at (36, 2)
-  const host = ensureOverlayHost(restWin, 'rest-options', { left: 32, top: 2, width: 186, height: 150 })
+  // Ghidra sleep_ui_create (0x0057b4f0): 8 options with fatebut (18x13) at 18px vertical pitch over sleepbase.png
+  const host = ensureOverlayHost(restWin, 'rest-options', { left: 11, top: 4, width: 208, height: 146 })
   if (!host) return
 
   const curLocId = ctx.controller.viewModel.snapshot?.overland?.currentLocationId ?? null
@@ -120,7 +121,7 @@ export function renderRestModal(ctx: SystemModalsRendererHost): void {
       ${options
         .map(
           ([kind, label]) =>
-            `<button type="button" class="oa-oracle-menu-row" data-rest-kind="${kind}">${escapeHtml(label)}</button>`,
+            `<button type="button" class="oa-oracle-menu-row" data-rest-kind="${kind}"><span class="oa-oracle-fatebut" aria-hidden="true"></span><span>${escapeHtml(label)}</span></button>`,
         )
         .join('')}
     </div>`
@@ -149,15 +150,18 @@ export function renderPauseMenu(ctx: SystemModalsRendererHost): void {
   const plaqueBtn = (act: string, label: string) =>
     `<button type="button" class="oa-troika-menu-btn" data-pause-act="${act}">${renderBitmapTextHtml(mgr, 'casablancaantique30font', label, { color: '#a41d14', hoverColor: '#f2321b', align: 'center' })}</button>`
 
-  // Original Arcanum.exe 5-item pause plaque spacing; Co-op Party sits cleanly below the 5 original items.
+  // Original Arcanum.exe 5-item pause plaque spacing; Co-op Party & Mods sit cleanly below the 5 original items.
   host.innerHTML = `
     <div class="oa-troika-plaque" style="position:relative;">
-      ${plaqueBtn('save', 'SAVE GAME')}
-      ${plaqueBtn('load', 'LOAD GAME')}
-      ${plaqueBtn('options', 'OPTIONS')}
-      ${plaqueBtn('quit', 'QUIT GAME')}
-      ${plaqueBtn('continue', 'CONTINUE')}
-      <button type="button" class="oa-chargen-shop-toggle" style="position:absolute;bottom:-28px;left:50%;transform:translateX(-50%);white-space:nowrap;" data-pause-act="party">Co-op Party</button>
+      ${plaqueBtn('save', t('menu.saveGame'))}
+      ${plaqueBtn('load', t('menu.loadGame'))}
+      ${plaqueBtn('options', t('menu.options'))}
+      ${plaqueBtn('quit', t('menu.quitGame'))}
+      ${plaqueBtn('continue', t('menu.continue'))}
+      <div style="position:absolute;bottom:-30px;left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;">
+        <button type="button" class="oa-chargen-shop-toggle" data-pause-act="party">${escapeHtml(t('menu.coopParty'))}</button>
+        <button type="button" class="oa-chargen-shop-toggle" data-pause-act="mods">Mods</button>
+      </div>
     </div>`
 
   host.querySelectorAll<HTMLButtonElement>('[data-pause-act]').forEach(btn => {
@@ -168,7 +172,10 @@ export function renderPauseMenu(ctx: SystemModalsRendererHost): void {
         ctx.state.saveLoadMode = act
         ctx.openWindow('saves')
       } else if (act === 'party') ctx.openWindow('party')
-      else if (act === 'options') ctx.openWindow('options')
+      else if (act === 'mods') {
+        ctx.closeAllModalWindows()
+        ctx.callbacks.openModManager?.()
+      } else if (act === 'options') ctx.openWindow('options')
       else if (act === 'quit') {
         ctx.closeAllModalWindows()
         void ctx.callbacks.quitToMenu()
@@ -199,19 +206,18 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       </div>
     </div>`
 
+  // Strictly 4 rows per column (top = 122, 198, 274, 350) so no widget ever crosses the y=441 lower wood panel seam!
   let bodyHtml = ''
   if (ctx.state.optionsTab === 'game') {
     bodyHtml =
-      cyclicRow('module', 'Module', g.module, 260, 122) +
-      cyclicRow('difficulty', 'Difficulty', g.difficulty, 260, 198) +
-      cyclicRow('violenceFilter', 'Violence Filter', g.violenceFilter, 260, 274) +
-      cyclicRow('defaultCombatMode', 'Default Combat Mode', g.defaultCombatMode, 260, 350) +
-      cyclicRow('rulesPreset', 'Ruleset Preset', g.rulesPreset, 260, 426) +
-      cyclicRow('autoAttack', 'Auto Attack', g.autoAttack, 530, 122) +
-      cyclicRow('autoSwitchWeapons', 'Auto Switch Weapons', g.autoSwitchWeapons, 530, 198) +
-      cyclicRow('alwaysRun', 'Always Run', g.alwaysRun, 530, 274) +
-      cyclicRow('followerSkills', 'Follower Skills', g.followerSkills, 530, 350) +
-      cyclicRow('scrollSpeed', 'Scroll Speed', `${g.scrollSpeed}`, 530, 426)
+      cyclicRow('language', t('options.language'), getLocaleDisplayName(), 260, 122) +
+      cyclicRow('difficulty', t('options.difficulty'), translateOptionValue(g.difficulty), 260, 198) +
+      cyclicRow('violenceFilter', t('options.violenceFilter'), translateOptionValue(g.violenceFilter), 260, 274) +
+      cyclicRow('defaultCombatMode', t('options.defaultCombatMode'), translateOptionValue(g.defaultCombatMode), 260, 350) +
+      cyclicRow('autoAttack', t('options.autoAttack'), translateOptionValue(g.autoAttack), 530, 122) +
+      cyclicRow('autoSwitchWeapons', t('options.autoSwitchWeapons'), translateOptionValue(g.autoSwitchWeapons), 530, 198) +
+      cyclicRow('alwaysRun', t('options.alwaysRun'), translateOptionValue(g.alwaysRun), 530, 274) +
+      cyclicRow('followerSkills', t('options.followerSkills'), translateOptionValue(g.followerSkills), 530, 350)
   } else if (ctx.state.optionsTab === 'video') {
     if (!g.displaySynced && window.openArcanumDesktop?.getDisplayState) {
       g.displaySynced = true
@@ -227,24 +233,24 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
         .catch(() => {})
     }
     bodyHtml =
-      cyclicRow('brightness', 'Brightness', `${g.brightness}%`, 260, 122) +
-      cyclicRow('objectLighting', 'Object Lighting', g.objectLighting, 260, 198) +
-      cyclicRow('shadows', 'Shadows', g.shadows, 260, 274) +
-      cyclicRow('showFps', 'Show FPS', g.showFps, 260, 350) +
-      cyclicRow('steampunkAtmosphere', 'Particles & Water', g.steampunkAtmosphere, 260, 426) +
-      cyclicRow('resolution', 'Resolution', g.resolution, 530, 122) +
-      cyclicRow('displayMode', 'Display Mode', g.displayMode, 530, 198) +
-      cyclicRow('lightingPreset', 'Visual Preset (F9)', g.lightingPreset, 530, 274) +
-      cyclicRow('hudLayoutMode', 'HUD & QoL Mode', g.hudLayoutMode, 530, 350) +
-      cyclicRow('tacticalOverlays', 'Tactical Overlays', g.tacticalOverlays, 530, 426)
+      cyclicRow('objectLighting', t('options.objectLighting'), translateOptionValue(g.objectLighting), 260, 122) +
+      cyclicRow('shadows', t('options.shadows'), translateOptionValue(g.shadows), 260, 198) +
+      cyclicRow('showFps', t('options.showFps'), translateOptionValue(g.showFps), 260, 274) +
+      cyclicRow('steampunkAtmosphere', t('options.particlesWater'), translateOptionValue(g.steampunkAtmosphere), 260, 350) +
+      cyclicRow('resolution', t('options.resolution'), g.resolution, 530, 122) +
+      cyclicRow('displayMode', t('options.displayMode'), translateOptionValue(g.displayMode), 530, 198) +
+      cyclicRow('lightingPreset', t('options.visualPreset'), g.lightingPreset, 530, 274) +
+      cyclicRow('hudLayoutMode', t('options.hudQolMode'), g.hudLayoutMode, 530, 350)
   } else {
     bodyHtml =
-      cyclicRow('masterVol', 'Master Volume', `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
-      cyclicRow('musicVol', 'Music Volume', `${Math.round(mixer.categories.music * 100)}%`, 260, 198) +
-      cyclicRow('sfxVol', 'SFX Volume', `${Math.round(mixer.categories.sfx * 100)}%`, 260, 274) +
-      cyclicRow('voiceVol', 'Voice Volume', `${Math.round(mixer.categories.voice * 100)}%`, 260, 350) +
-      cyclicRow('muted', 'Audio Mute', mixer.muted ? 'Muted' : 'Active', 530, 122) +
-      cyclicRow('spatialReverb', 'Spatial Reverb', g.spatialReverb, 530, 198)
+      cyclicRow('masterVol', t('options.masterVolume'), `${Math.round(mixer.masterVolume * 100)}%`, 260, 122) +
+      cyclicRow('musicVol', t('options.musicVolume'), `${Math.round(mixer.categories.music * 100)}%`, 260, 198) +
+      cyclicRow('sfxVol', t('options.sfxVolume'), `${Math.round(mixer.categories.sfx * 100)}%`, 260, 274) +
+      cyclicRow('voiceVol', t('options.voiceVolume'), `${Math.round(mixer.categories.voice * 100)}%`, 260, 350) +
+      cyclicRow('muted', t('options.audioMute'), mixer.muted ? t('options.muted') : t('options.active'), 530, 122) +
+      cyclicRow('spatialReverb', t('options.spatialReverb'), translateOptionValue(g.spatialReverb), 530, 198) +
+      cyclicRow('rulesPreset', t('options.rulesPreset'), g.rulesPreset, 530, 274) +
+      cyclicRow('scrollSpeed', t('options.scrollSpeed'), `${g.scrollSpeed}`, 530, 350)
   }
 
   const navBtn = (tab: string, label: string, active: boolean) =>
@@ -252,17 +258,17 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
 
   const defaultTabHelp =
     ctx.state.optionsTab === 'game'
-      ? 'Configure gameplay difficulty, combat pacing, and follower behavior.'
+      ? t('options.help.game')
       : ctx.state.optionsTab === 'video'
-        ? 'Adjust brightness, dynamic object lighting, shadows, and FPS display.'
-        : 'Adjust master, music, sound effect, and voice volume levels.'
+        ? t('options.help.video')
+        : t('options.help.sound')
 
   host.innerHTML = `
     <div class="oa-opt-nav">
-      ${navBtn('game', 'Game', ctx.state.optionsTab === 'game')}
-      ${navBtn('video', 'Video', ctx.state.optionsTab === 'video')}
-      ${navBtn('sound', 'Sound', ctx.state.optionsTab === 'sound')}
-      ${navBtn('done', 'Done', false)}
+      ${navBtn('game', t('options.tab.game'), ctx.state.optionsTab === 'game')}
+      ${navBtn('video', t('options.tab.video'), ctx.state.optionsTab === 'video')}
+      ${navBtn('sound', t('options.tab.sound'), ctx.state.optionsTab === 'sound')}
+      ${navBtn('done', t('options.done'), false)}
     </div>
     ${bodyHtml}
     <div class="oa-opt-footer-help">${escapeHtml(defaultTabHelp)}</div>`
@@ -287,7 +293,12 @@ export function renderOptionsMenu(ctx: SystemModalsRendererHost): void {
       e.stopPropagation()
       const id = btn.getAttribute('data-opt-cycle')
       const dir = Number(btn.getAttribute('data-dir') ?? '1')
-      if (id === 'difficulty') g.difficulty = cycleList(g.difficulty, ['Easy', 'Moderate', 'Hard'], dir)
+      if (id === 'module') {
+        ctx.callbacks.openModManager?.()
+        return
+      }
+      if (id === 'language') cycleLocale(dir)
+      else if (id === 'difficulty') g.difficulty = cycleList(g.difficulty, ['Easy', 'Moderate', 'Hard'], dir)
       else if (id === 'violenceFilter') g.violenceFilter = g.violenceFilter === 'Off' ? 'On' : 'Off'
       else if (id === 'defaultCombatMode') {
         g.defaultCombatMode = cycleList(g.defaultCombatMode, ['Real Time', 'Turn-Based', 'Fast Turn-Based'], dir)
@@ -390,7 +401,7 @@ export function renderWrittenReader(ctx: SystemModalsRendererHost): void {
   if (writtenWin.sprite?.key !== desiredSprite) {
     writtenWin.setSprite(desiredSprite)
   }
-  const bookmarkWidget = ctx.client.guiManager.findWidget('writtenWin.bookmark') as
+  const bookmarkWidget = ctx.client.guiManager.findWidget('writtenWin.bookmarkBtn') as
     | { setActiveState?: (active: boolean) => void; changeFrame?: (frame: number) => void }
     | undefined
   bookmarkWidget?.setActiveState?.(ctx.state.writtenBookmarked)
@@ -398,13 +409,26 @@ export function renderWrittenReader(ctx: SystemModalsRendererHost): void {
     bookmarkWidget?.changeFrame?.(ctx.state.writtenBookmarked ? 2 : 0)
   }
 
+  // Hide page-turn arrows on first/last page (matching Arcanum.exe written_ui_create)
+  const totalPages = Math.max(1, ctx.state.activeWrittenDoc.pages.length)
+  const prevBtn = ctx.client.guiManager.findWidget('writtenWin.prevPageBtn')
+  const nextBtn = ctx.client.guiManager.findWidget('writtenWin.nextPageBtn')
+  if (ctx.state.writtenPageIndex <= 0) prevBtn?.hide()
+  else prevBtn?.show()
+  if (ctx.state.writtenPageIndex >= totalPages - 1) nextBtn?.hide()
+  else nextBtn?.show()
+
   const isNote = ctx.state.activeWrittenDoc.kind === 'note'
   const isBook = ctx.state.activeWrittenDoc.kind === 'book'
+  const isNews = ctx.state.activeWrittenDoc.kind === 'newspaper'
+  // Exact column geometry for bookbackground (2 spreads) and newsbackground (4 columns at x=60..185, 193..316, 324..447, 455..595)
   const bounds = isNote
     ? { left: 238, top: 42, width: 202, height: 306 }
     : isBook
-      ? { left: 56, top: 38, width: 534, height: 312 }
-      : { left: 56, top: 38, width: 556, height: 312 }
+      ? { left: 56, top: 38, width: 520, height: 298 }
+      : isNews
+        ? { left: 60, top: 48, width: 538, height: 308 }
+        : { left: 56, top: 38, width: 540, height: 300 }
   const host = ensureOverlayHost(writtenWin, 'written-content', bounds)
   if (!host) return
   host.style.left = `${bounds.left}px`
@@ -414,22 +438,31 @@ export function renderWrittenReader(ctx: SystemModalsRendererHost): void {
   const pageText = ctx.state.activeWrittenDoc.pages[ctx.state.writtenPageIndex] ?? ''
   const headerStyle = isNote
     ? ' style="padding:0 10px 4px;margin-bottom:8px;justify-content:center;text-align:center"'
-    : ''
-  const h4Style = isNote ? ' style="font-size:13.5px;line-height:1.25"' : ''
+    : isNews
+      ? ' style="height:34px;padding:0;margin-bottom:12px;border-bottom:none;justify-content:center;align-items:center;text-align:center"'
+      : ''
+  const h4Style = isNote
+    ? ' style="font-size:13.5px;line-height:1.25"'
+    : isNews
+      ? ' style="font-size:17px;letter-spacing:0.12em;text-transform:uppercase;color:#14100a"'
+      : ''
   const bodyStyle = isNote
     ? ' style="scrollbar-width:none;font-size:12px;line-height:1.4;padding:2px 8px 0"'
     : isBook
-      ? ' style="padding:4px 36px 0 26px;column-count:2;column-gap:52px"'
-      : ''
+      ? ' style="padding:4px 20px 0 20px;column-count:2;column-gap:44px"'
+      : isNews
+        ? ' style="padding:2px 4px 0;column-count:4;column-gap:14px;font-size:10.5px;line-height:1.32;color:#1b150e"'
+        : ''
   const loreOn = ctx.loreTooltipsEnabled ? ctx.loreTooltipsEnabled() : true
   const renderedWrittenBody = annotateHtmlWithLoreCodex(escapeHtml(pageText), loreOn).replaceAll('\n', '<br />')
+  const dispTitle = isNews ? 'THE TARANTIAN' : ctx.state.activeWrittenDoc.title
   host.innerHTML = `
-    <div class="oa-written-sheet">
+    <div class="oa-written-sheet${isNews ? ' oa-written-sheet--news' : ''}">
       <div class="oa-written-header"${headerStyle}>
-        <h4${h4Style}>${escapeHtml(ctx.state.activeWrittenDoc.title)}</h4>
+        <h4${h4Style}>${escapeHtml(dispTitle)}</h4>
       </div>
       <div class="oa-written-body"${bodyStyle}>${renderedWrittenBody}</div>
-      <div class="oa-book-page-num">-${ctx.state.writtenPageIndex + 1} / ${ctx.state.activeWrittenDoc.pages.length}-${ctx.state.writtenBookmarked ? ' ★' : ''}</div>
+      ${totalPages > 1 ? `<div class="oa-book-page-num">-${ctx.state.writtenPageIndex + 1} / ${totalPages}-${ctx.state.writtenBookmarked ? ' ★' : ''}</div>` : ''}
     </div>`
 
   host.querySelectorAll<HTMLButtonElement>('[data-written-kind]').forEach(btn => {
