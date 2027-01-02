@@ -2855,25 +2855,43 @@ export default class Scene {
               : typeName === 'Roof'
                 ? 0xa0000000
                 : undefined
-        await temp.load(
-          {
-            type: typeName,
-            artIdentityVersion: 1,
-            resourcePath,
-            stage:
-              typeName === 'Wall' ||
-              typeName === 'Portal' ||
-              typeName === 'Roof' ||
-              typeName === 'Tile' ||
-              typeName === 'Facade'
-                ? 'North'
-                : stageName,
-            frame: frameIndex,
-            palette: 0,
-            ...(rawId !== undefined ? { rawId } : {}),
-          },
-          frameIndex,
-        )
+        const monsterParts = resourcePath.startsWith('Monster/') ? resourcePath.split('/') : null
+        if (monsterParts && monsterParts.length === 6) {
+          await temp.load(
+            {
+              type: 'Monster',
+              name: monsterParts[1],
+              armor: monsterParts[2],
+              shield: monsterParts[3],
+              weapon: monsterParts[4],
+              animation: monsterParts[5],
+              stage: stageName,
+              frame: frameIndex,
+              variant: 0,
+            },
+            frameIndex,
+          )
+        } else {
+          await temp.load(
+            {
+              type: typeName,
+              artIdentityVersion: 1,
+              resourcePath,
+              stage:
+                typeName === 'Wall' ||
+                typeName === 'Portal' ||
+                typeName === 'Roof' ||
+                typeName === 'Tile' ||
+                typeName === 'Facade'
+                  ? 'North'
+                  : stageName,
+              frame: frameIndex,
+              palette: 0,
+              ...(rawId !== undefined ? { rawId } : {}),
+            },
+            frameIndex,
+          )
+        }
         const tex = temp.iso.texture
         const valid = tex && tex !== PIXI.Texture.EMPTY ? tex : null
         if (!valid) this.editorBrushTextureCache.delete(cacheKey)
@@ -3055,8 +3073,18 @@ export default class Scene {
             } else {
               tagged._artPreview.texture = tex
             }
-            const anchor = tex.defaultAnchor ?? { x: 0.5, y: 0.85 }
+            const anchor = tex.defaultAnchor ?? { x: 0.5, y: 0.72 }
             tagged._artPreview.anchor.set(anchor.x, anchor.y)
+            if (tagged._gfx && !tagged._gfx.destroyed) {
+              tagged._gfx.clear()
+              tagged._gfx.moveTo(0, -14)
+              tagged._gfx.lineTo(28, 0)
+              tagged._gfx.lineTo(0, 14)
+              tagged._gfx.lineTo(-28, 0)
+              tagged._gfx.closePath()
+              tagged._gfx.fill({ color, alpha: 0.22 })
+              tagged._gfx.stroke({ color: 0xffffff, width: 1.2, alpha: 0.65 })
+            }
           })
           .catch(() => {})
       }

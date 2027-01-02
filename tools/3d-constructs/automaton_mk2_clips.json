@@ -1,0 +1,82 @@
+[
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Default/Stand",
+    "actionClip": "Stand",
+    "frames": "1,10,20,30,40,50,60",
+    "fps": 10,
+    "triggerFrame": 6,
+    "animated": true,
+    "aliasResources": [
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/Stand", "fps": 10, "triggerFrame": 6, "animated": true }
+    ]
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/Walk",
+    "actionClip": "Walk",
+    "frames": "1,4,7,10,13,16,19,22,25,28,31,34",
+    "fps": 15,
+    "triggerFrame": 6,
+    "animated": true,
+    "aliasResources": [
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Default/Walk", "fps": 15, "triggerFrame": 6, "animated": true }
+    ]
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/Run",
+    "actionClip": "Run",
+    "frames": "1,3,5,7,9,11,13,15,17,19",
+    "fps": 18,
+    "triggerFrame": 5,
+    "animated": true
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Default/Attack",
+    "actionClip": "Attack",
+    "frames": "1,5,9,13,17,20,23,27,31,36,42",
+    "fps": 15,
+    "triggerFrame": 5,
+    "animated": false,
+    "aliasResources": [
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Default/AttackLow", "fps": 15, "triggerFrame": 5, "animated": false },
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/Attack", "fps": 15, "triggerFrame": 5, "animated": false }
+    ]
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Default/Stunned",
+    "actionClip": "Stunned",
+    "frames": "1,8,15,22,29,36,43,50,57",
+    "fps": 15,
+    "triggerFrame": 4,
+    "animated": true,
+    "aliasResources": [
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/Stunned", "fps": 15, "triggerFrame": 4, "animated": true }
+    ]
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/FallDown",
+    "actionClip": "FallDown",
+    "frames": "1,6,11,16,21,26,31,36,42,48",
+    "fps": 15,
+    "triggerFrame": 8,
+    "animated": false,
+    "aliasResources": [
+      { "resource": "Monster/AutomatonMk2/Underwear/None/Default/FallDown", "fps": 15, "triggerFrame": 8, "animated": false }
+    ]
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/GetUp",
+    "actionClip": "GetUp",
+    "frames": "1,5,10,15,20,25,30,35,38",
+    "fps": 15,
+    "triggerFrame": 7,
+    "animated": false
+  },
+  {
+    "resource": "Monster/AutomatonMk2/Underwear/None/Unarmed/BlownOut",
+    "actionClip": "BlownOut",
+    "frames": "1,9,17,25,33,41,50,60,72,84,96,108",
+    "fps": 15,
+    "triggerFrame": 9,
+    "animated": false
+  }
+]
