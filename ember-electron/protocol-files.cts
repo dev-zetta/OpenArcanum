@@ -103,8 +103,13 @@ export function protocolMimeType(virtualPath: string): string {
       return 'image/svg+xml'
     case '.json':
       return 'application/json; charset=utf-8'
+    case '.html':
+    case '.htm':
+      return 'text/html; charset=utf-8'
     case '.css':
       return 'text/css; charset=utf-8'
+    case '.zip':
+      return 'application/zip'
     case '.wav':
       return 'audio/wav'
     case '.mp3':

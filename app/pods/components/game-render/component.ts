@@ -41,6 +41,7 @@ import { action, computed } from '@ember/object'
 import { scheduleOnce } from '@ember/runloop'
 import config from 'open-arcanum/config/environment'
 import { getAGate, getDataStatus, getDesktopBridge, loadGuiStylesheet } from 'open-arcanum/lib/runtime'
+import { getLocale, onLocaleChange, t, type EuLocaleCode } from 'open-arcanum/lib/i18n'
 import {
   AUTHORITY_PROTOCOL_VERSION,
   EditorController,
@@ -203,6 +204,18 @@ class GameRender extends Component {
     return Boolean(this.dataStatus.oamodModule) && !this.dataStatus.ownedModule && Boolean(this.dataStatus.ready)
   }
   mainMenuView: 'main' | 'single' | 'newgame' | 'chargen' | 'pregen' | 'loadgame' | 'multiplayer' | 'options' | 'credits' = 'main'
+  webArchiveOpen = false
+  uiLocale: EuLocaleCode = getLocale()
+  @computed('uiLocale') get menuWebArchiveLabel() {
+    void this.uiLocale
+    return t('menu.webArchive')
+  }
+  @action openWebArchive() {
+    this.set('webArchiveOpen', true)
+  }
+  @action closeWebArchive() {
+    this.set('webArchiveOpen', false)
+  }
   menuSavedGames: readonly {
     readonly slot: string
     readonly savedAt: string
@@ -2021,6 +2034,7 @@ class GameRender extends Component {
   declare stopLocalServer: (() => Promise<unknown> | undefined) | undefined
   declare onBeforeUnload: (() => void) | undefined
   declare onWindowResize: (() => void) | undefined
+  declare unsubscribeLocaleChange: (() => void) | undefined
   declare onRuntimeError: ((error: Error) => void) | undefined
   declare onInteractionsUpdated: (doors: ClientEvents['World:InteractionsUpdated']) => void
   declare onScriptMessage: (message: ClientEvents['Player:ScriptMessage']) => void
@@ -2057,6 +2071,10 @@ class GameRender extends Component {
   constructor(owner?: Owner) {
     super(owner)
     this.dataStatus = getDataStatus()
+    this.unsubscribeLocaleChange = onLocaleChange(nextLocale => {
+      if (this.isDestroying || this.isDestroyed) return
+      this.set('uiLocale', nextLocale)
+    })
     this.editorController = new EditorController({
       getClient: () => this.client ?? null,
       getDesktopEditor: () => window.openArcanumDesktop?.editor ?? null,
@@ -3007,6 +3025,8 @@ class GameRender extends Component {
   }
 
   willDestroyElement() {
+    this.unsubscribeLocaleChange?.()
+    this.unsubscribeLocaleChange = undefined
     this.uiRegistry?.dispose()
     ;(globalThis as { OpenArcanumUI?: unknown }).OpenArcanumUI = undefined
     document.body.classList.remove('oa-sprite-hud-hidden')

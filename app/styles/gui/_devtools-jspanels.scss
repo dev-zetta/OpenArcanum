@@ -238,6 +238,53 @@
   z-index: 4;
 }
 
+.oa-mainmenu-webarchive-link {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  background-color: rgba(24, 18, 12, 0.88);
+  background-image: url("asset://gui/sprites/mplyplaquea.png");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  border: 1px solid rgba(156, 124, 62, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 158, 0.2),
+    0 2px 6px rgba(0, 0, 0, 0.85);
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(226, 198, 140, 0.92);
+  text-shadow: 1px 1px 2px #000;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  transition: filter 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+
+  .oa-mainmenu-webarchive-seal {
+    color: #e9c46a;
+    font-size: 13px;
+  }
+
+  &:hover {
+    filter: brightness(1.2);
+    border-color: #e2ba62;
+    color: #fff2cb;
+  }
+
+  &:active {
+    filter: brightness(0.92);
+    transform: translateY(1px);
+  }
+}
+
 .oa-troika-plaque {
   width: 100%;
   height: 100%;

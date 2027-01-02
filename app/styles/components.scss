@@ -1,6 +1,7 @@
 // Stable component scopes replace the removed ember-component-css addon.
 // Keep each component stylesheet beside its JavaScript and layout.
 @use "../pods/components/game-render/styles" as game-render;
+@use "../pods/components/web-archive-modal/styles" as web-archive-modal;
 @use "../pods/components/written-reader/styles" as written-reader;
 @use "../pods/components/gui-button/styles" as gui-button;
 @use "../pods/components/gui-chat-window/styles" as gui-chat-window;

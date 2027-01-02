@@ -1,0 +1,1016 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Authentic Arcanum Bitmap-Framed In-Game Web Browser Dialog for the 2000–2002 arcanum.sierra.com Archive
+
+dialog.oa-webarchive-dialog {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  overflow: visible;
+}
+
+dialog.oa-webarchive-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.oa-webarchive-dialog::backdrop {
+  background: rgba(4, 3, 2, 0.82);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+dialog.oa-webarchive-dialog[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.oa-webarchive-shell {
+  position: relative;
+  width: min(1060px, calc(100vw - 28px));
+  height: min(760px, calc(100vh - 28px));
+  display: flex;
+  flex-direction: column;
+  background-color: #2b2723;
+  background-image: var(--oa-arcanum-iron-rail, url("asset://gui/sprites/charcreatetopbar.png"));
+  background-repeat: repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  border: 2px solid #120e0a;
+  box-shadow:
+    inset 0 1px 0 rgba(212, 184, 128, 0.45),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.85),
+    0 20px 60px rgba(0, 0, 0, 0.95);
+  padding: 12px;
+  user-select: none;
+}
+
+dialog.oa-webarchive-dialog.is-maximized .oa-webarchive-shell {
+  width: calc(100vw - 12px);
+  height: calc(100vh - 12px);
+}
+
+.oa-webarchive-corner {
+  position: absolute;
+  width: 36px;
+  height: 40px;
+  pointer-events: none;
+  z-index: 4;
+  background-repeat: no-repeat;
+  background-size: 36px 40px;
+  image-rendering: pixelated;
+
+  &--ul {
+    top: 4px;
+    left: 4px;
+    background-image: var(--oa-arcanum-corner-ul, none);
+  }
+  &--ur {
+    top: 4px;
+    right: 4px;
+    background-image: var(--oa-arcanum-corner-ur, none);
+  }
+  &--ll {
+    bottom: 4px;
+    left: 4px;
+    background-image: var(--oa-arcanum-corner-ll, none);
+  }
+  &--lr {
+    bottom: 4px;
+    right: 4px;
+    background-image: var(--oa-arcanum-corner-lr, none);
+  }
+}
+
+.oa-webarchive-interior {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  flex: 1;
+  padding: 12px 16px;
+  background-color: #291e14;
+  background-image: var(--oa-arcanum-wood-tile, none);
+  background-repeat: repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  border: 2px solid #7e6330;
+  box-shadow:
+    inset 0 0 0 1px #0d0906,
+    inset 0 2px 12px rgba(0, 0, 0, 0.72);
+}
+
+.oa-webarchive-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.oa-webarchive-title-well {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(8, 7, 5, 0.94);
+  border: 1px solid #967738;
+  box-shadow:
+    inset 0 0 0 1px #241b0f,
+    0 2px 4px rgba(0, 0, 0, 0.72);
+  padding: 6px 12px;
+}
+
+.oa-webarchive-globe {
+  font-size: 18px;
+  color: #e9c46a;
+  text-shadow: 0 1px 2px #000;
+  flex-shrink: 0;
+}
+
+.oa-webarchive-title-copy {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oa-webarchive-title {
+  margin: 0;
+  font-family: "OA Display", "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #e9c46a;
+  text-shadow: 1px 2px 2px #000;
+  line-height: 1.2;
+}
+
+.oa-webarchive-tab-subtitle {
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  color: #c7b48a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-webarchive-window-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.oa-webarchive-sprite-close {
+  width: 28px;
+  height: 29px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url("asset://gui/sprites/lilcancel.png");
+  background-repeat: no-repeat;
+  background-size: 84px 29px;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover {
+    background-position: -28px 0;
+  }
+  &:active {
+    background-position: -56px 0;
+  }
+}
+
+.oa-webarchive-sprite-reload {
+  width: 23px;
+  height: 23px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url("asset://gui/sprites/mprefreshbutton.png");
+  background-repeat: no-repeat;
+  background-size: 69px 23px;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &:hover:not(:disabled) {
+    background-position: -23px 0;
+  }
+  &:active:not(:disabled) {
+    background-position: -46px 0;
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: wait;
+  }
+}
+
+.oa-webarchive-btn {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #8f723a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 158, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
+    0 2px 3px rgba(0, 0, 0, 0.72);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  color: #f3dfad;
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 1px 1px 2px #000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &--iron {
+    background-color: #242220;
+    background-image: url("asset://gui/sprites/mplyplaquea.png");
+    color: #e9d9b4;
+  }
+
+  &--crimson {
+    background-color: #3d1512;
+    background-image: url("asset://gui/sprites/mplyplaqueb.png");
+    border-color: #a67c3c;
+    color: #f7dba0;
+  }
+
+  &--sm {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  &--nav {
+    width: 28px;
+    height: 26px;
+    padding: 0;
+    font-size: 11px;
+  }
+
+  &--icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    font-size: 14px;
+  }
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.22);
+    border-color: #e0b960;
+    color: #fff2cb;
+  }
+
+  &:active:not(:disabled) {
+    filter: brightness(0.92);
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+}
+
+.oa-webarchive-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(10, 8, 6, 0.92);
+  border: 1px solid #7d6230;
+  padding: 5px 8px;
+}
+
+.oa-webarchive-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.oa-webarchive-address-form {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.oa-webarchive-address-prefix {
+  font-family: "OA Display", "OA Serif", Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #caa85c;
+  padding-left: 2px;
+}
+
+.oa-webarchive-address-input {
+  flex: 1;
+  min-width: 120px;
+  height: 26px;
+  background: #0d0b08;
+  border: 1px solid #6b552c;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.88);
+  color: #f4e4bd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 2px 8px;
+  outline: none;
+  user-select: text;
+
+  &:focus {
+    border-color: #d6ae55;
+    background: #15110c;
+  }
+}
+
+.oa-webarchive-bookmarks {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 3px 6px;
+  background: rgba(14, 11, 8, 0.84);
+  border: 1px solid #5b4622;
+
+  &::-webkit-scrollbar {
+    height: 4px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #6c5328;
+  }
+}
+
+.oa-webarchive-bookmarks-lbl {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #c2a25d;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+
+.oa-webarchive-bookmark-pill {
+  background: #1c150e;
+  border: 1px solid #634d28;
+  color: #dec896;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 11px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #c99e46;
+    color: #fff2cb;
+    background: #2b2013;
+  }
+
+  &.is-active {
+    border-color: #e2b857;
+    background: #3b2812;
+    color: #ffe59e;
+    font-weight: 700;
+  }
+}
+
+.oa-webarchive-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border: 2px solid #8a6c32;
+  box-shadow:
+    inset 0 0 0 1px #0d0906,
+    0 2px 6px rgba(0, 0, 0, 0.85);
+  background: #d8c8a0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  image-rendering: auto;
+  user-select: text;
+}
+
+.oa-webarchive-state {
+  margin: auto;
+  padding: 28px;
+  text-align: center;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 14px;
+  color: #4c2620;
+
+  &.is-error {
+    color: #8b1a10;
+  }
+}
+
+// ============================================================================
+// Scoped Faithful 2000–2002 arcanum.sierra.com Layout & Typography
+// ============================================================================
+.oa-wa-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.oa-wa-sidebar {
+  flex: 0 0 155px;
+  width: 155px;
+  background-color: #160f0a;
+  background-repeat: repeat-y;
+  background-position: left top;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-size: 0;
+  line-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 5;
+
+  &::-webkit-scrollbar {
+    width: 0;
+  }
+
+  img {
+    display: block;
+    border: 0;
+  }
+}
+
+.oa-wa-sidebar-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.oa-wa-logo-link,
+.oa-wa-nav-link {
+  display: block;
+  line-height: 0;
+}
+
+.oa-wa-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background-color: #e4d7b8;
+  background-repeat: repeat;
+}
+
+.oa-wa-header {
+  flex: 0 0 119px;
+  height: 119px;
+  position: relative;
+  isolation: isolate;
+  z-index: 4;
+  background-repeat: repeat-x;
+  background-position: left top;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+  white-space: nowrap;
+}
+
+.oa-wa-time-bar {
+  position: absolute;
+  top: 25px;
+  left: 145px;
+  width: 366px;
+  height: 65px;
+  z-index: 1;
+  cursor: help;
+}
+
+.oa-wa-time-line {
+  position: absolute;
+  top: 8px;
+  left: 15px;
+  width: 350px;
+  height: 44px;
+  border: 1px solid #000;
+  background-repeat: repeat-x;
+}
+
+.oa-wa-header-fg {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  pointer-events: none;
+
+  .oa-wa-header-logo {
+    pointer-events: auto;
+    display: block;
+  }
+
+  img {
+    display: block;
+    border: 0;
+    flex-shrink: 0;
+  }
+}
+
+.oa-wa-middle-header {
+  flex: 0 0 13px;
+  height: 13px;
+  position: relative;
+  z-index: 2;
+  background-repeat: repeat-x;
+  background-position: left top;
+}
+
+// Hanging Chain Sub-Navigation Menu (tucked behind brass header at top: 110px, drops down on hover)
+.oa-wa-middle-menu {
+  position: absolute;
+  top: 110px;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transition: transform 0.16s ease;
+
+  &:hover {
+    transform: translateY(10px);
+  }
+}
+
+.oa-wa-chains {
+  height: 13px;
+  background-repeat: repeat-x;
+  background-position: left top;
+  pointer-events: auto;
+}
+
+.oa-wa-submenu-content {
+  text-align: center;
+  font-size: 0;
+  line-height: 0;
+  pointer-events: auto;
+
+  a {
+    display: inline-block;
+  }
+
+  img {
+    vertical-align: bottom;
+    border: 0;
+    margin-left: -2px;
+  }
+}
+
+.oa-wa-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding: 16px 14px 24px;
+  transition: opacity 0.12s ease;
+
+  &.has-submenu {
+    padding-top: 38px;
+  }
+
+  &.is-fading {
+    opacity: 0.55;
+  }
+
+  &::-webkit-scrollbar {
+    width: 11px;
+    height: 11px;
+  }
+  &::-webkit-scrollbar-track {
+    background: #221911;
+    border-left: 1px solid #594322;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #73572b;
+    border: 1px solid #b58f48;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: #8f6d36;
+  }
+}
+
+// Scoped 2001 content-box document container so legacy floats & tables match original browsers
+.oa-wa-doc {
+  box-sizing: content-box;
+  width: 88%;
+  min-width: 560px;
+  max-width: 780px;
+  margin: 0 auto;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  line-height: 17px;
+  color: #663333;
+  text-align: justify;
+
+  &::after {
+    content: "";
+    display: table;
+    clear: both;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: content-box;
+  }
+
+  a:link,
+  a:active {
+    color: #990000;
+    text-decoration: underline;
+  }
+
+  a:visited {
+    color: #660099;
+  }
+
+  a:hover {
+    color: #cc0000;
+    text-decoration: underline;
+  }
+
+  p,
+  li {
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 17px;
+    font-size: 12px;
+    color: #663333;
+    text-align: justify;
+  }
+
+  p {
+    margin: 0 0 12px;
+  }
+
+  h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 18px;
+    line-height: 22px;
+    color: #663333;
+    margin: 10px 0 8px;
+  }
+
+  h3 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 15px;
+    line-height: 22px;
+    color: #663333;
+    margin: 10px 0 6px;
+  }
+
+  strong {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 22px;
+    color: #663333;
+    font-weight: bold;
+  }
+
+  dt {
+    font-weight: bold;
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 2px;
+  }
+
+  td,
+  th {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 12px;
+    color: #3a1f18;
+    padding: 3px 6px;
+  }
+
+  img {
+    vertical-align: bottom;
+    border: 0;
+    max-width: none;
+  }
+
+  img.letter {
+    margin-right: 5px;
+  }
+
+  img.filler {
+    margin: 5px;
+  }
+
+  img.race {
+    margin-left: 5px;
+    margin-bottom: 5px;
+  }
+
+  .header {
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 17px;
+    font-size: 18px;
+    color: #663333;
+    font-weight: bold;
+  }
+
+  .subheader {
+    font-family: Georgia, "Times New Roman", serif;
+    line-height: 17px;
+    font-size: 16px;
+    color: #663333;
+    font-weight: bold;
+  }
+
+  .gods {
+    text-align: center;
+    line-height: 17px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #990000;
+  }
+
+  .news-heading {
+    line-height: 20px;
+    font-size: 12px;
+    color: #ff0000;
+    font-weight: bold;
+  }
+
+  .news-date {
+    font-size: 12px;
+    color: #663333;
+    font-weight: bold;
+  }
+
+  .plaque {
+    font-size: 8pt;
+    color: #ffcc00;
+    line-height: 14px;
+  }
+
+  .plaque2 {
+    font-size: 10pt;
+    color: #ffcc00;
+    line-height: 14px;
+    text-align: left;
+    font-weight: bold;
+  }
+
+  .note {
+    line-height: 14px;
+    font-size: 11px;
+    font-style: italic;
+    text-align: justify;
+    margin-left: 15px;
+    margin-right: 15px;
+  }
+
+  .note2 {
+    font-size: 11px;
+    font-style: italic;
+  }
+
+  .popup,
+  .chapter,
+  .cutline {
+    font-size: 8pt;
+    color: #663333;
+  }
+
+  .popup,
+  .cutline {
+    font-weight: bold;
+  }
+
+  .soundtrack-content {
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .soundtrack-titles {
+    font-size: 12px;
+    color: #ffffff;
+    text-align: center;
+    font-weight: bold;
+  }
+
+  .nojustify {
+    text-align: left;
+    line-height: 17px;
+    font-size: 12px;
+    color: #663333;
+  }
+
+  .lecture,
+  .movie {
+    line-height: 17px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .title {
+    font-size: 1.5em;
+    font-weight: bold;
+  }
+
+  p.faq-question {
+    font-weight: bold;
+  }
+
+  .nav-highlight {
+    border: 1px solid #663333;
+    background: rgba(255, 224, 140, 0.35);
+    padding: 2px 4px;
+    color: #331818;
+  }
+
+  span.teletype {
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    display: inline;
+  }
+
+  div.quote {
+    display: block;
+    margin: 8px 18px;
+    padding: 6px 10px;
+    background: rgba(102, 51, 51, 0.08);
+    border-left: 2px solid #996633;
+  }
+
+  span.edit del {
+    opacity: 0.7;
+  }
+
+  br.clear-both {
+    clear: both;
+  }
+
+  br.clear-left {
+    clear: left;
+  }
+
+  br.clear-right {
+    clear: right;
+  }
+}
+
+.oa-wa-edited {
+  text-align: center;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 11px;
+  color: #663333;
+  margin-top: 18px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(102, 51, 51, 0.25);
+}
+
+.oa-wa-audio-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: rgba(16, 12, 8, 0.96);
+  border-top: 1px solid #967738;
+  color: #f3dba0;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 12px;
+  z-index: 6;
+}
+
+.oa-wa-audio-title {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.oa-wa-audio-player {
+  flex: 1;
+  height: 28px;
+}
+
+// Pure-TypeScript Lightbox & Video Overlay inside the browser viewport
+.oa-wa-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  background: rgba(8, 6, 4, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.oa-wa-lightbox-card {
+  max-width: min(92%, 880px);
+  max-height: 94%;
+  display: flex;
+  flex-direction: column;
+  background: #1c150e;
+  border: 2px solid #a3803d;
+  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.95);
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.oa-wa-lightbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oa-wa-lightbox-caption {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f0d596;
+
+  small {
+    margin-left: 6px;
+    font-weight: 400;
+    color: #bfa97a;
+  }
+}
+
+.oa-wa-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.oa-wa-lightbox-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: auto;
+  background: #080604;
+  border: 1px solid #594422;
+  padding: 6px;
+}
+
+.oa-wa-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: 54vh;
+  object-fit: contain;
+}
+
+.oa-wa-lightbox-video {
+  display: block;
+  width: min(640px, 100%);
+  max-height: 54vh;
+  background: #000;
+}
+
+.oa-webarchive-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  background: rgba(8, 7, 5, 0.94);
+  border: 1px solid #6b5428;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 11.5px;
+  color: #cdb88c;
+}
+
+.oa-webarchive-status-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-webarchive-status-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: #a99164;
+}

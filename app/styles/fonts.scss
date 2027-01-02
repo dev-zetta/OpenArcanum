@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Bundled pan-European UTF-8 webfonts (SIL Open Font License 1.1 — Google Noto)
+// Covers all EU official scripts: Latin, Latin-Extended A/B, Greek, and Cyrillic.
+
+@font-face {
+  font-family: "OA Serif";
+  src: url("../assets/fonts/NotoSerif-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OA Display";
+  src: url("../assets/fonts/NotoSerif-CondensedBold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "OA Sans";
+  src: url("../assets/fonts/NotoSans-Variable.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

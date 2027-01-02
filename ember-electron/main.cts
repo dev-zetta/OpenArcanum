@@ -523,7 +523,10 @@ if (automated) {
   })
 }
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'serve', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  {
+    scheme: 'serve',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
   {
     scheme: 'asset',
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
@@ -742,7 +745,10 @@ async function getRetailSpeechManifestBytes(): Promise<Uint8Array> {
   return retailSpeechManifestJson
 }
 
-async function serveLocal(request: Request, settings: ProtocolFileOptions & { root: string }): Promise<Response> {
+async function serveLocal(
+  request: Request,
+  settings: ProtocolFileOptions & { root: string; cacheImmutable?: boolean },
+): Promise<Response> {
   let journalRow: TownmapRequestJournal['rows'][number] | undefined
   if (automated && townmapRequestJournal) {
     try {
@@ -886,8 +892,12 @@ async function serveLocal(request: Request, settings: ProtocolFileOptions & { ro
       headers.set('Cross-Origin-Resource-Policy', 'cross-origin')
       headers.set('Cache-Control', 'public, max-age=3600')
     } else if (settings.scheme === 'serve') {
-      // Never cache local Ember/Vite index.html or UI bundles across launches.
-      headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')
+      if (settings.cacheImmutable) {
+        headers.set('Cache-Control', 'public, max-age=3600')
+      } else {
+        // Never cache local Ember/Vite index.html or UI bundles across launches.
+        headers.set('Cache-Control', 'no-store, no-cache, must-revalidate')
+      }
     }
     return recorded(
       new Response(request.method === 'HEAD' ? null : response.body, {
@@ -1973,9 +1983,26 @@ app
     if (!fs.existsSync(path.join(uiRoot, uiTest ? 'tests/index.html' : 'index.html'))) {
       throw new Error('Built Ember UI is missing. Run npm run build before launching Electron.')
     }
-    protocol.handle('serve', request =>
-      serveLocal(request, { root: uiRoot, scheme: 'serve', host: 'app', index: true }),
-    )
+    protocol.handle('serve', request => {
+      let isWebArchive = false
+      try {
+        const pathname = new URL(request.url).pathname
+        isWebArchive = pathname === '/arcanum1' || pathname.startsWith('/arcanum1/')
+      } catch {
+        isWebArchive = false
+      }
+      if (isWebArchive) {
+        return serveLocal(request, {
+          root: path.join(projectRoot, 'data'),
+          scheme: 'serve',
+          host: 'app',
+          index: false,
+          caseInsensitive: true,
+          cacheImmutable: true,
+        })
+      }
+      return serveLocal(request, { root: uiRoot, scheme: 'serve', host: 'app', index: true })
+    })
     protocol.handle('asset', request =>
       serveLocal(request, { root: config.dataPath, scheme: 'asset', caseInsensitive: true }),
     )

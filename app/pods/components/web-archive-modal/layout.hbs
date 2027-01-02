@@ -1,0 +1,333 @@
+<dialog
+  class="oa-webarchive-dialog {{if this.isMaximized 'is-maximized'}}"
+  data-arcanum-web-archive="true"
+  aria-labelledby="oa-webarchive-heading"
+  {{on "cancel" this.handleDialogCancel}}
+  {{on "close" this.handleDialogClose}}
+  {{on "keydown" this.handleDialogKeyDown}}
+  {{on "mousedown" this.stopPropagation}}
+  {{on "wheel" this.stopPropagation}}
+>
+  <div class="oa-webarchive-shell">
+    <span class="oa-webarchive-corner oa-webarchive-corner--ul" aria-hidden="true"></span>
+    <span class="oa-webarchive-corner oa-webarchive-corner--ur" aria-hidden="true"></span>
+    <span class="oa-webarchive-corner oa-webarchive-corner--ll" aria-hidden="true"></span>
+    <span class="oa-webarchive-corner oa-webarchive-corner--lr" aria-hidden="true"></span>
+
+    <div class="oa-webarchive-interior">
+      {{!-- Window Title Plaque + Expand / Close Controls --}}
+      <div class="oa-webarchive-titlebar">
+        <div class="oa-webarchive-title-well">
+          <span class="oa-webarchive-globe" aria-hidden="true">⚜</span>
+          <div class="oa-webarchive-title-copy">
+            <h1 id="oa-webarchive-heading" class="oa-webarchive-title">{{this.labels.windowTitle}}</h1>
+            <span class="oa-webarchive-tab-subtitle" data-webarchive-page-title="true">Arcanum — {{this.currentPageTitle}}</span>
+          </div>
+        </div>
+        <div class="oa-webarchive-window-actions">
+          <button
+            type="button"
+            class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--icon"
+            title={{if this.isMaximized this.labels.restore this.labels.maximize}}
+            aria-label={{if this.isMaximized this.labels.restore this.labels.maximize}}
+            data-webarchive-maximize="true"
+            {{on "click" this.toggleMaximized}}
+          >
+            <span>{{if this.isMaximized "⤡" "⤢"}}</span>
+          </button>
+          <button
+            type="button"
+            class="oa-webarchive-sprite-close"
+            title={{this.labels.close}}
+            aria-label={{this.labels.close}}
+            data-webarchive-close="true"
+            {{on "click" this.closeModal}}
+          ></button>
+        </div>
+      </div>
+
+      {{!-- Browser Navigation Toolbar (Back, Forward, Home, Reload, Address Bar) --}}
+      <div class="oa-webarchive-toolbar">
+        <div class="oa-webarchive-nav-btns">
+          <button
+            type="button"
+            class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--nav"
+            disabled={{unless this.canGoBack true}}
+            title={{this.labels.back}}
+            aria-label={{this.labels.back}}
+            data-webarchive-back="true"
+            {{on "click" this.goBack}}
+          >
+            <span>◀</span>
+          </button>
+          <button
+            type="button"
+            class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--nav"
+            disabled={{unless this.canGoForward true}}
+            title={{this.labels.forward}}
+            aria-label={{this.labels.forward}}
+            data-webarchive-forward="true"
+            {{on "click" this.goForward}}
+          >
+            <span>▶</span>
+          </button>
+          <button
+            type="button"
+            class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--sm"
+            title={{this.labels.home}}
+            aria-label={{this.labels.home}}
+            data-webarchive-home="true"
+            {{on "click" this.goHome}}
+          >
+            <span>{{this.labels.home}}</span>
+          </button>
+          <button
+            type="button"
+            class="oa-webarchive-sprite-reload"
+            disabled={{this.loading}}
+            title={{this.labels.reload}}
+            aria-label={{this.labels.reload}}
+            data-webarchive-reload="true"
+            {{on "click" this.reloadCurrentPage}}
+          ></button>
+        </div>
+
+        <form class="oa-webarchive-address-form" {{on "submit" this.submitAddressBar}}>
+          <span class="oa-webarchive-address-prefix" aria-hidden="true">URL</span>
+          <input
+            type="text"
+            class="oa-webarchive-address-input"
+            aria-label={{this.labels.addressLabel}}
+            value={{this.addressInput}}
+            data-webarchive-address="true"
+            {{on "input" this.updateAddressInput}}
+          />
+          <button
+            type="submit"
+            class="oa-webarchive-btn oa-webarchive-btn--crimson oa-webarchive-btn--sm"
+            data-webarchive-go="true"
+          >
+            <span>{{this.labels.go}}</span>
+          </button>
+        </form>
+      </div>
+
+      {{!-- Quick Bookmarks Bar --}}
+      <div class="oa-webarchive-bookmarks" role="navigation" aria-label={{this.labels.bookmarks}}>
+        <span class="oa-webarchive-bookmarks-lbl">{{this.labels.bookmarks}}</span>
+        {{#each this.bookmarks as |bm|}}
+          <button
+            type="button"
+            class="oa-webarchive-bookmark-pill {{if bm.isActive 'is-active'}}"
+            data-webarchive-bookmark={{bm.route}}
+            {{on "click" (fn this.navigateToRoute bm.route "")}}
+          >
+            {{bm.label}}
+          </button>
+        {{/each}}
+      </div>
+
+      {{!-- Main 2001 Website Browser Viewport (Zero jQuery) --}}
+      <div class="oa-webarchive-viewport" data-webarchive-viewport="true">
+        {{#if this.loading}}
+          <div class="oa-webarchive-state" role="status">{{this.labels.loading}}</div>
+        {{else if this.loadError}}
+          <div class="oa-webarchive-state is-error" role="alert">
+            <p>{{this.labels.error}}</p>
+            <small>{{this.loadError}}</small>
+          </div>
+        {{else if this.bundleReady}}
+          <div class="oa-wa-frame">
+            {{!-- Left Steampunk Vial & Valve Sidebar (155px) --}}
+            <aside class="oa-wa-sidebar" style={{this.sidebarBgStyle}}>
+              <a
+                href="http://arcanum.sierra.com/us/news/overview/"
+                class="oa-wa-logo-link"
+                data-wa-route="news/overview"
+                {{on "click" (fn this.handleSidebarNavClick "news/overview")}}
+              >
+                <img src="{{this.assetBase}}images/logo-left-ani.gif" alt="Arcanum Home" style="width:155px;height:95px;" />
+              </a>
+
+              <div class="oa-wa-sidebar-row">
+                <img src="{{this.assetBase}}images/purplevial-ani.gif" alt="" style="width:76px;height:56px;" />
+                <img src="{{this.assetBase}}images/valvewheel-ani.gif" alt="" style="width:79px;height:56px;" />
+              </div>
+              <img src="{{this.assetBase}}images/mechanism2b.gif" alt="" style="width:155px;height:39px;" />
+
+              {{#each this.sidebarNavItems as |item|}}
+                <a
+                  href={{item.displayHref}}
+                  class="oa-wa-nav-link"
+                  data-wa-sidebar-nav={{item.id}}
+                  {{on "mouseenter" (fn this.setHoveredSidebarNav item.id)}}
+                  {{on "mouseleave" (fn this.setHoveredSidebarNav null)}}
+                  {{on "click" (fn this.handleSidebarNavClick item.route)}}
+                >
+                  <img
+                    src={{item.imgSrc}}
+                    alt={{item.label}}
+                    style={{item.sizeStyle}}
+                  />
+                </a>
+              {{/each}}
+
+              <img src="{{this.assetBase}}images/nav/nav-bottom.gif" alt="" style="width:148px;height:30px;" />
+              <div class="oa-wa-sidebar-row">
+                <img src="{{this.assetBase}}images/redvial-ani.gif" alt="" style="width:59px;height:164px;" />
+                <img src="{{this.assetBase}}images/valvewheel2-ani.gif" alt="" style="width:89px;height:164px;" />
+              </div>
+            </aside>
+
+            {{!-- Right Main Column: Astronomical Header + Hanging Chain Submenu + Parchment Body --}}
+            <div class="oa-wa-main" style={{this.parchmentBgStyle}}>
+              <header class="oa-wa-header" style={{this.headerBgStyle}}>
+                <div
+                  class="oa-wa-time-bar"
+                  title={{this.timeTooltip}}
+                  {{on "mouseenter" this.refreshTimeTooltip}}
+                >
+                  <div class="oa-wa-time-line" data-webarchive-timeline="true" style={{this.timeStripStyle}}></div>
+                </div>
+                <div class="oa-wa-header-fg">
+                  <a
+                    href="http://arcanum.sierra.com/us/news/overview/"
+                    class="oa-wa-header-logo"
+                    {{on "click" (fn this.handleSidebarNavClick "news/overview")}}
+                  >
+                    <img src="{{this.assetBase}}images/logo-right.gif" alt="" style="width:147px;height:119px;" />
+                  </a>
+                  <img src="{{this.assetBase}}images/topbar-layer.png" alt="" style="width:366px;height:119px;" />
+                  <img src="{{this.assetBase}}images/topbar-right.gif" alt="" style="width:108px;height:119px;" />
+                </div>
+              </header>
+
+              <div class="oa-wa-middle-header" style={{this.middleHeaderBgStyle}}>
+                <img src="{{this.assetBase}}images/middle-left.gif" alt="" style="display:block;width:33px;height:13px;" />
+              </div>
+
+              {{#if this.activeMenu}}
+                <nav
+                  class="oa-wa-middle-menu"
+                  aria-label="Section sub-navigation"
+                  data-webarchive-submenu={{this.currentCat}}
+                  {{on "click" this.handleSubmenuClick}}
+                  {{on "mouseover" this.handleSubmenuMouseOver}}
+                  {{on "mouseout" this.handleSubmenuMouseOut}}
+                >
+                  <div class="oa-wa-chains" style={{this.activeChainsStyle}}></div>
+                  <div class="oa-wa-submenu-content">{{this.activeMenuHtml}}</div>
+                </nav>
+              {{/if}}
+
+              <div
+                class="oa-wa-scroll {{if this.activeMenu 'has-submenu'}} {{if this.isTransitioning 'is-fading'}}"
+                data-webarchive-scroll="true"
+                {{on "click" this.handleContentClick}}
+                {{on "mouseover" this.handleContentMouseOver}}
+                {{on "mouseout" this.handleContentMouseOut}}
+              >
+                <article class="oa-wa-doc" data-webarchive-route={{this.currentRoute}}>
+                  {{this.currentBodyHtml}}
+                </article>
+                <footer class="oa-wa-edited">
+                  This page was archived on {{this.currentLastEdited}} · Restored for ArcanumAlive &amp; OpenArcanum.
+                </footer>
+              </div>
+
+              {{#if this.activeAudioUrl}}
+                <div class="oa-wa-audio-bar" data-webarchive-audio="true">
+                  <span class="oa-wa-audio-title">♪ {{this.activeAudioTitle}}</span>
+                  <audio controls autoplay src={{this.activeAudioUrl}} class="oa-wa-audio-player"></audio>
+                  <button
+                    type="button"
+                    class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--sm"
+                    {{on "click" this.closeAudioPlayer}}
+                  >
+                    <span>✕</span>
+                  </button>
+                </div>
+              {{/if}}
+            </div>
+          </div>
+
+          {{!-- Pure-TypeScript Lightbox & Video Viewer (replaces jquery.fancybox) --}}
+          {{#if this.lightboxItem}}
+            <div
+              class="oa-wa-lightbox"
+              data-webarchive-lightbox="true"
+              {{on "click" this.handleLightboxBackdropClick}}
+            >
+              <div class="oa-wa-lightbox-card">
+                <div class="oa-wa-lightbox-header">
+                  <span class="oa-wa-lightbox-caption">
+                    {{this.lightboxItem.caption}}
+                    {{#if this.hasLightboxGallery}}
+                      <small>({{this.lightboxPositionLabel}})</small>
+                    {{/if}}
+                  </span>
+                  <div class="oa-wa-lightbox-actions">
+                    {{#if this.hasLightboxGallery}}
+                      <button
+                        type="button"
+                        class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--sm"
+                        title={{this.labels.lightboxPrev}}
+                        aria-label={{this.labels.lightboxPrev}}
+                        data-webarchive-lightbox-prev="true"
+                        {{on "click" (fn this.stepLightbox -1)}}
+                      >
+                        <span>◀ {{this.labels.lightboxPrev}}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="oa-webarchive-btn oa-webarchive-btn--iron oa-webarchive-btn--sm"
+                        title={{this.labels.lightboxNext}}
+                        aria-label={{this.labels.lightboxNext}}
+                        data-webarchive-lightbox-next="true"
+                        {{on "click" (fn this.stepLightbox 1)}}
+                      >
+                        <span>{{this.labels.lightboxNext}} ▶</span>
+                      </button>
+                    {{/if}}
+                    <button
+                      type="button"
+                      class="oa-webarchive-sprite-close"
+                      title={{this.labels.lightboxClose}}
+                      aria-label={{this.labels.lightboxClose}}
+                      data-webarchive-lightbox-close="true"
+                      {{on "click" this.closeLightbox}}
+                    ></button>
+                  </div>
+                </div>
+                <div class="oa-wa-lightbox-stage">
+                  {{#if this.isLightboxVideo}}
+                    <video
+                      controls
+                      autoplay
+                      src={{this.lightboxItem.src}}
+                      class="oa-wa-lightbox-video"
+                      data-webarchive-video="true"
+                    ></video>
+                  {{else}}
+                    <img
+                      src={{this.lightboxItem.src}}
+                      alt={{this.lightboxItem.caption}}
+                      class="oa-wa-lightbox-img"
+                      data-webarchive-lightbox-img="true"
+                    />
+                  {{/if}}
+                </div>
+              </div>
+            </div>
+          {{/if}}
+        {{/if}}
+      </div>
+
+      {{!-- Browser Status Bar --}}
+      <div class="oa-webarchive-statusbar" role="status" aria-live="polite" data-webarchive-status="true">
+        <span class="oa-webarchive-status-text">{{this.displayedStatusText}}</span>
+        <span class="oa-webarchive-status-badge">arcanum.sierra.com · 2000–2002</span>
+      </div>
+    </div>
+  </div>
+</dialog>
