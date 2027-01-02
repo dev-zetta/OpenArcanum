@@ -46,7 +46,7 @@ async function contentApi(): Promise<Api> {
       built = await build({
         stdin: {
           contents:
-            "export {loadOriginalInventoryRecipes} from '../@openarcanum/agate/src/server/authority/OriginalInventoryRecipeContent';export {loadOriginalMerchantBuyContent} from '../@openarcanum/agate/src/server/authority/OriginalMerchantBuyContent';export {loadOriginalObjectLightContent} from '../@openarcanum/agate/src/server/authority/OriginalObjectLightContent';export {parseOriginalPrototype} from '@openarcanum/original-formats/maps/OriginalObject';export {parseOriginalMesTextMode} from '@openarcanum/original-formats/mes/OriginalMes';export {parseOriginalSchematics} from '@openarcanum/original-formats/mes/OriginalSchematic';export {resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt';",
+            "export {loadOriginalInventoryRecipes} from './@openarcanum/agate/src/server/authority/OriginalInventoryRecipeContent';export {loadOriginalMerchantBuyContent} from './@openarcanum/agate/src/server/authority/OriginalMerchantBuyContent';export {loadOriginalObjectLightContent} from './@openarcanum/agate/src/server/authority/OriginalObjectLightContent';export {parseOriginalPrototype} from '@openarcanum/original-formats/maps/OriginalObject';export {parseOriginalMesTextMode} from '@openarcanum/original-formats/mes/OriginalMes';export {parseOriginalSchematics} from '@openarcanum/original-formats/mes/OriginalSchematic';export {resolveOriginalVisualArt} from '@openarcanum/original-formats/art/OriginalVisualArt';",
           resolveDir: root,
           sourcefile: 'schematic-item-import-api.ts',
         },

@@ -5,9 +5,7 @@
     "moduleResolution": "NodeNext",
     "moduleDetection": "force",
     "noEmit": true,
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "esModuleInterop": true
   },
   "include": [

@@ -65,7 +65,7 @@ through both its child list and Node's module cache, exhausting the bounded
 heap while compiling the complete retail collection. Existing caller-owned
 cache entries retain their original lifetime.
 
-The owned `ember-electron/game-script-build-memory.test.cts` regression compiles
+The owned `ember-electron/tests/game-script-build-memory.test.cts` regression compiles
 24 large modules in a child with a 64 MiB heap, verifies source and output
 hashes, and removes its local fixture afterward. Run it after building the
 engine and SDK, in a fresh process under the focused limits above. Ordinary
@@ -2248,15 +2248,15 @@ The check starts the scene, awaits map/atlas/player readiness, walks a known cle
 path, rejects blocked, wall and void targets, clicks a real floor tile through
 Electron mouse input, and observes subsequent frames. It fails on renderer
 exceptions, console errors, stopped updates or failed local resource requests.
-The [door smoke](../ember-electron/door-smoke.cts) then approaches, opens, closes
+The [door smoke](../ember-electron/smoke/door-smoke.cts) then approaches, opens, closes
 and reopens a real door, traverses its tile, verifies occupied-close rejection,
 and restores the original door/actor state. A separate authenticated observer
 checks authoritative completion; actual texture frames and collision are asserted.
-The [checkpoint smoke](../ember-electron/checkpoint-smoke.cts) then saves an open
+The [checkpoint smoke](../ember-electron/smoke/checkpoint-smoke.cts) then saves an open
 door and the adjacent actor, changes both, loads the slot and verifies restored
 position, door artwork, collision and matching observer state. It restores and
 saves the closed-door regression baseline; visible runs activate the final save
-through the actual UI button. The [container smoke](../ember-electron/container-smoke.cts) then approaches the recovered empty dresser, verifies private inspection and a matching public observer summary, rejects the original locked chest, exercises the visible Inspect button and returns to the same actor baseline. Automated game runs use a private temporary slot
+through the actual UI button. The [container smoke](../ember-electron/smoke/container-smoke.cts) then approaches the recovered empty dresser, verifies private inspection and a matching public observer summary, rejects the original locked chest, exercises the visible Inspect button and returns to the same actor baseline. Automated game runs use a private temporary slot
 so a user's normal checkpoint is untouched. Without `--show`, native pointer
 verification is omitted. Keep reports, screenshots, converted data and saves
 under the ignored directory.

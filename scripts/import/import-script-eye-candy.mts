@@ -151,7 +151,7 @@ async function api(): Promise<Api> {
     const built = await build({
       stdin: {
         contents:
-          "export {loadOriginalAnimEyeCandyContent} from '../@openarcanum/agate/src/server/authority/OriginalAnimEyeCandyContent';export {loadOriginalScriptEyeCandyContent} from '../@openarcanum/agate/src/server/authority/OriginalScriptEyeCandyContent'; export {loadOriginalSpellEyeCandyContent} from '../@openarcanum/agate/src/server/authority/OriginalSpellEyeCandyContent';",
+          "export {loadOriginalAnimEyeCandyContent} from './@openarcanum/agate/src/server/authority/OriginalAnimEyeCandyContent';export {loadOriginalScriptEyeCandyContent} from './@openarcanum/agate/src/server/authority/OriginalScriptEyeCandyContent'; export {loadOriginalSpellEyeCandyContent} from './@openarcanum/agate/src/server/authority/OriginalSpellEyeCandyContent';",
         sourcefile: 'script-eye-candy-import-api.ts',
         resolveDir: root,
       },

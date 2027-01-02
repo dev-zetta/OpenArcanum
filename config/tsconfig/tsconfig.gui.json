@@ -3,18 +3,11 @@
   "compilerOptions": {
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2023",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
     "rootDir": "../../@openarcanum/asset-db/scripts",
     "outDir": "../../@openarcanum/asset-db/compiled-scripts",
     "sourceMap": true
   },
-  "include": [
-    "../../@openarcanum/asset-db/scripts/**/*.cts"
-  ]
+  "include": ["../../@openarcanum/asset-db/scripts/**/*.cts"]
 }

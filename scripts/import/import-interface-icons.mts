@@ -57,7 +57,7 @@ async function contentApi(): Promise<ContentApi> {
     const built = await build({
       stdin: {
         contents:
-          "export {parseOriginalDescriptionMessages} from '../@openarcanum/agate/src/server/authority/OriginalObjectDescription'; export {originalSelectedIconSourceEntry,loadOriginalSelectedIconContent} from '../@openarcanum/agate/src/server/authority/OriginalSelectedIconContent'; export {originalTownmapNoteIconSourceEntry,loadOriginalTownmapNoteIconContent} from '../@openarcanum/agate/src/server/authority/OriginalTownmapNoteIconContent';",
+          "export {parseOriginalDescriptionMessages} from './@openarcanum/agate/src/server/authority/OriginalObjectDescription'; export {originalSelectedIconSourceEntry,loadOriginalSelectedIconContent} from './@openarcanum/agate/src/server/authority/OriginalSelectedIconContent'; export {originalTownmapNoteIconSourceEntry,loadOriginalTownmapNoteIconContent} from './@openarcanum/agate/src/server/authority/OriginalTownmapNoteIconContent';",
         resolveDir: root,
         sourcefile: 'interface-icon-import-api.ts',
       },

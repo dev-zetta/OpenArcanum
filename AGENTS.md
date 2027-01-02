@@ -135,7 +135,7 @@
   internally where gameplay or persistence logic compares them).
 - **Keep all 24 EU locales complete:** Whenever adding a key to
   `app/lib/locales/en.json`, add matching translations to all 24
-  `app/lib/locales/*.json` files and verify `ember-electron/ui-locales-completeness.test.cts`.
+  `app/lib/locales/*.json` files and verify `ember-electron/tests/ui-locales-completeness.test.cts`.
 - **Visually verify live language switching:** When modifying menus, Options,
   or HUD text, switch the language live to a non-English locale with diacritics
   (e.g., `Čeština`) and inspect the rendered screenshot for immediate updates,

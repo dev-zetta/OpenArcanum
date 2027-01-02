@@ -75,7 +75,7 @@ async function buildSourceApi(): Promise<typeof Townmaps> {
   const built = await build({
     stdin: {
       contents:
-        "export {parseOriginalTownmapInfo,parseOriginalTownmapNames,parseOriginalTownmapBitmap,loadOriginalTownmapContent} from '../@openarcanum/agate/src/server/authority/OriginalTownmapContent';",
+        "export {parseOriginalTownmapInfo,parseOriginalTownmapNames,parseOriginalTownmapBitmap,loadOriginalTownmapContent} from './@openarcanum/agate/src/server/authority/OriginalTownmapContent';",
       resolveDir: root,
       sourcefile: 'townmap-import-api.ts',
     },

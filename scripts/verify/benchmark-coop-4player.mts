@@ -50,7 +50,7 @@ const { build } = await import('esbuild')
 const built = await build({
   absWorkingDir: root,
   stdin: {
-    contents: `export { createAuthorityServer } from '../@openarcanum/agate/src/server/authority/AuthorityServer.ts';`,
+    contents: `export { createAuthorityServer } from './@openarcanum/agate/src/server/authority/AuthorityServer.ts';`,
     resolveDir: root,
     sourcefile: 'coop-bench-entry.ts',
   },

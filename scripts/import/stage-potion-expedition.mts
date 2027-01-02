@@ -502,8 +502,8 @@ async function validate(
   const { build } = await import('esbuild')
   const built = await build({
     stdin: {
-      contents: `export {loadOriginalPotionContent} from '../@openarcanum/agate/src/server/authority/OriginalPotionContent';
-    export {loadOriginalScriptEyeCandyContent} from '../@openarcanum/agate/src/server/authority/OriginalScriptEyeCandyContent';`,
+      contents: `export {loadOriginalPotionContent} from './@openarcanum/agate/src/server/authority/OriginalPotionContent';
+    export {loadOriginalScriptEyeCandyContent} from './@openarcanum/agate/src/server/authority/OriginalScriptEyeCandyContent';`,
       resolveDir: root,
     },
     bundle: true,

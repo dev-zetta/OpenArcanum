@@ -60,7 +60,7 @@ import {
   allowSchematicSmokeMediaRequest,
   type SchematicSmokeFixture,
   type SoggSmokeFixture,
-} from './source-schematics-options.cjs'
+} from './smoke/source-schematics-options.cjs'
 import { errorMessage, errorStack, type ProjectConfig } from './desktop-contracts.cjs'
 import { startPlaytestHarness, type PlaytestHarnessHandle } from './playtest-harness.cjs'
 import { VideoProfilerRecorder } from './video-profiler-recorder.cjs'

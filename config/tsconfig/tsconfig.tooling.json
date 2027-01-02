@@ -4,17 +4,10 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "moduleDetection": "force",
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "esModuleInterop": true
   },
-  "include": [
-    "../../scripts/**/*.mts",
-    "../../scripts/**/*.cts",
-    "../../*.mts",
-    "../../types/tooling.d.ts"
-  ]
+  "include": ["../../scripts/**/*.mts", "../../scripts/**/*.cts", "../../*.mts", "../../types/tooling.d.ts"]
 }

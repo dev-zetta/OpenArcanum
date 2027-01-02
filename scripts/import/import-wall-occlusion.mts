@@ -34,7 +34,7 @@ async function reader(): Promise<ProfileReader> {
     const result = await build({
       stdin: {
         contents:
-          "export {parseOriginalWallOcclusionProfile} from '../@openarcanum/agate/src/shared/render/OriginalWallOcclusion';",
+          "export {parseOriginalWallOcclusionProfile} from './@openarcanum/agate/src/shared/render/OriginalWallOcclusion';",
         resolveDir: root,
         sourcefile: 'wall-occlusion-import-api.ts',
       },

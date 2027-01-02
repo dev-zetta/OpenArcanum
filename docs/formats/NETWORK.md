@@ -223,7 +223,7 @@ inventory/dialogue/companion tests, and native original/owned patrol witnesses.
 See [authority-network.test.cts](../../@openarcanum/agate/tests/authority-network.test.cts),
 [original-ai-network.test.cts](../../@openarcanum/agate/tests/original-ai-network.test.cts),
 [companion-network.test.cts](../../@openarcanum/agate/tests/companion-network.test.cts)
-and the [original native harness](../../ember-electron/original-ai-smoke.cts).
+and the [original native harness](../../ember-electron/smoke/original-ai-smoke.cts).
 This audit did not rerun those suites or establish original binary network
 interoperability.
 

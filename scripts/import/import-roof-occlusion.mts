@@ -92,7 +92,7 @@ async function sourceApi(): Promise<RoofContentApi> {
     const { build } = await import('esbuild')
     const built = await build({
       stdin: {
-        contents: "export {loadRoofOcclusionContent} from '../@openarcanum/agate/src/client/RoofOcclusion';",
+        contents: "export {loadRoofOcclusionContent} from './@openarcanum/agate/src/client/RoofOcclusion';",
         resolveDir: root,
         sourcefile: 'roof-occlusion-import-api.ts',
       },

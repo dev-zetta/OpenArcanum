@@ -176,16 +176,16 @@ try {
       stdin: {
         resolveDir: root,
         contents: `
-      import {AuthorityServer} from '../@openarcanum/agate/src/server/authority/AuthorityServer';
-      import AuthorityObjectLights from '../@openarcanum/agate/src/server/authority/AuthorityObjectLights';
-      import {readAuthorityOriginalSourcePcAttackRequest} from '../@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
+      import {AuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
+      import AuthorityObjectLights from './@openarcanum/agate/src/server/authority/AuthorityObjectLights';
+      import {readAuthorityOriginalSourcePcAttackRequest} from './@openarcanum/agate/src/server/authority/AuthorityOriginalSpellWorld';
       import './@openarcanum/agate/src/server/authority/entry';
       import {instrumentAlphaDesktopAuthority} from '../scripts/verify/alpha-desktop-authority.mts';
       ${
         walkStore === 'default'
           ? ''
           : `
-        import {installPcMotionBenchmarkStore} from '../@openarcanum/agate/src/server/authority/AuthorityPcMotionState';
+        import {installPcMotionBenchmarkStore} from './@openarcanum/agate/src/server/authority/AuthorityPcMotionState';
         import {${walkStore === 'registry' ? 'createRegistryWalkState' : 'createTxRefWalkState'} as createWalkState} from '../scripts/verify/alpha-walk-state.mts';
         installPcMotionBenchmarkStore(createWalkState);
       `

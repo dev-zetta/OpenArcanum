@@ -56,8 +56,8 @@ const built = await build({
   absWorkingDir: root,
   stdin: {
     contents: `
-      export { createAuthorityServer } from '../@openarcanum/agate/src/server/authority/AuthorityServer.ts';
-      export { MainAssetHost } from '../@openarcanum/agate/src/shared/host/MainAssetHost.ts';
+      export { createAuthorityServer } from './@openarcanum/agate/src/server/authority/AuthorityServer.ts';
+      export { MainAssetHost } from './@openarcanum/agate/src/shared/host/MainAssetHost.ts';
     `,
     resolveDir: root,
     sourcefile: 'verify-beta2-campaign-entry.ts',

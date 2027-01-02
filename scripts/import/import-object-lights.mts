@@ -93,7 +93,7 @@ async function api(): Promise<Api> {
     const built = await build({
       stdin: {
         contents:
-          "export {loadOriginalObjectLightContent} from '../@openarcanum/agate/src/server/authority/OriginalObjectLightContent';",
+          "export {loadOriginalObjectLightContent} from './@openarcanum/agate/src/server/authority/OriginalObjectLightContent';",
         sourcefile: 'object-light-import-api.ts',
         resolveDir: root,
       },

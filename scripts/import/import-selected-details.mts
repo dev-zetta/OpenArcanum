@@ -34,7 +34,7 @@ async function contentApi(): Promise<ContentApi> {
     const built = await build({
       stdin: {
         contents:
-          "export {loadOriginalSelectedDetailContent} from '../@openarcanum/agate/src/server/authority/OriginalSelectedDetailContent';",
+          "export {loadOriginalSelectedDetailContent} from './@openarcanum/agate/src/server/authority/OriginalSelectedDetailContent';",
         resolveDir: root,
         sourcefile: 'selected-detail-import-api.ts',
       },

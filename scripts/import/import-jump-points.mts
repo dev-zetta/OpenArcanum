@@ -118,7 +118,7 @@ async function sourceApi(): Promise<ParserApi> {
     const built = await build({
       stdin: {
         contents:
-          "export {parseOriginalMapList,parseOriginalJumpPoints} from '../@openarcanum/original-formats/src/maps/OriginalMap.cts'; export {loadOriginalJumpPointContent} from '../@openarcanum/agate/src/server/authority/OriginalJumpPointContent';",
+          "export {parseOriginalMapList,parseOriginalJumpPoints} from './@openarcanum/original-formats/src/maps/OriginalMap.cts'; export {loadOriginalJumpPointContent} from './@openarcanum/agate/src/server/authority/OriginalJumpPointContent';",
         resolveDir: root,
         sourcefile: 'jump-point-import-api.ts',
       },

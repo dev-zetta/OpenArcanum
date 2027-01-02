@@ -3,13 +3,8 @@
     "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2023",
-      "DOM"
-    ],
-    "types": [
-      "node"
-    ],
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
     "rootDir": "../../ember-electron",
     "outDir": "../../dist-electron",
     "strict": true,
@@ -30,6 +25,6 @@
     "../../ember-electron/desktop-contracts.cts",
     "../../ember-electron/recording-presentation.cts",
     "../../ember-electron/playtest-harness.cts",
-    "../../ember-electron/source-player-combat-smoke.cts"
+    "../../ember-electron/smoke/source-player-combat-smoke.cts"
   ]
 }

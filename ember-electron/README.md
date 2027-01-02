@@ -78,7 +78,7 @@ After building, run:
 
 ```sh
 npm run smoke -- --smoke-timeout=15000 --smoke-report=local-tmp/logs/openarcanum-smoke.json
-npm run local -- node --test --test-isolation=none ember-electron/protocol-files.test.cts
+npm run local -- node --test --test-isolation=none ember-electron/tests/protocol-files.test.cts
 ```
 
 The smoke run loads the actual built Ember application in a hidden window and

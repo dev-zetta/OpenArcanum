@@ -25,7 +25,7 @@ const runtimeFile = path.join(directory, 'witness-runtime.cjs')
 await build({
   stdin: {
     contents:
-      "export {default as ScriptEngine} from '../@openarcanum/agate/src/shared/scripting/ScriptEngine'; export {default as NodeScriptLoader} from '../@openarcanum/agate/src/shared/scripting/NodeScriptLoader'; export {actionNames,conditionNames} from '../@openarcanum/agate/src/shared/scripting/OperationCatalog'",
+      "export {default as ScriptEngine} from './@openarcanum/agate/src/shared/scripting/ScriptEngine'; export {default as NodeScriptLoader} from './@openarcanum/agate/src/shared/scripting/NodeScriptLoader'; export {actionNames,conditionNames} from './@openarcanum/agate/src/shared/scripting/OperationCatalog'",
     resolveDir: process.cwd(),
     loader: 'ts',
   },

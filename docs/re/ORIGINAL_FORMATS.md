@@ -199,7 +199,7 @@ From the repository root, with the private headers present:
 npm run audit:original-headers -- --source ../original_source \
   --json local-data/research/original-headers/catalog.json \
   --markdown docs/formats/ENUMERATIONS.md
-node --test --test-isolation=none ember-electron/original-header-audit.test.cts
+node --test --test-isolation=none ember-electron/tests/original-header-audit.test.cts
 ```
 
 The tool uses a restricted integer-expression parser; it never executes header

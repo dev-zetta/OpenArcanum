@@ -31,7 +31,7 @@ async function contentApi(): Promise<ContentApi> {
       built = await build({
         stdin: {
           contents:
-            "export {loadOriginalObjectDescriptionContent} from '../@openarcanum/agate/src/server/authority/OriginalObjectDescription';",
+            "export {loadOriginalObjectDescriptionContent} from './@openarcanum/agate/src/server/authority/OriginalObjectDescription';",
           resolveDir: root,
           sourcefile: 'object-description-import-api.ts',
         },
