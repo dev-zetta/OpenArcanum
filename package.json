@@ -125,11 +125,11 @@
     "extract:modern": "node scripts/with-local-tmp.mts npm run build:converter && node scripts/with-local-tmp.mts node scripts/convert-all-modern-formats.mts"
   },
   "devDependencies": {
-    "@babel/core": "7.29.19",
-    "@babel/plugin-transform-runtime": "7.29.18",
-    "@babel/plugin-transform-typescript": "7.29.19",
-    "@babel/runtime": "7.29.19",
-    "@biomejs/biome": "2.6.11",
+    "@babel/core": "8.1.9",
+    "@babel/plugin-transform-runtime": "8.1.6",
+    "@babel/plugin-transform-typescript": "8.1.8",
+    "@babel/runtime": "8.1.8",
+    "@biomejs/biome": "2.6.12",
     "@ember-data/adapter": "5.9.1",
     "@ember-data/model": "5.9.1",
     "@ember-data/serializer": "5.9.1",
@@ -150,7 +150,7 @@
     "@types/leaflet": "1.9.23",
     "@types/lodash": "4.17.28",
     "@types/mime-types": "3.0.1",
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "@types/qunit": "2.19.14",
     "@warp-drive/core": "5.9.1",
     "@warp-drive/ember": "5.9.1",
@@ -175,9 +175,9 @@
     "leaflet": "1.9.4",
     "qunit": "3.0.0",
     "qunit-dom": "3.6.0",
-    "sass": "1.109.0",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "sass": "2.3.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   },
   "engines": {
     "node": ">=24.11.0 <25",
