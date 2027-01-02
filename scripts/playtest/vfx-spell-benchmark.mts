@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { analyzeVideoProfileBundle } from '../analyze-video-profile.mts'
+import { analyzeVideoProfileBundle } from '../verify/analyze-video-profile.mts'
 import {
   REPO_ROOT,
   callPlaytestApi,

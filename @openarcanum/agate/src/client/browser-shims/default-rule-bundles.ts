@@ -90,7 +90,7 @@ let cachedDir: string | null | undefined
 
 /**
  * Reads the canonical external JSON rule tables from `<appRoot>/data/rules/*.json` on Node.
- * In browser builds (`scripts/build-engine.mts`), `browserShimsPlugin` replaces this module
+ * In browser builds (`scripts/build/build-engine.mts`), `browserShimsPlugin` replaces this module
  * with a build-time virtual bundle of `data/rules/*.json` while Electron runtime layers
  * `asset://rules/*.json` + `db-overrides/<domain>/*.json` dynamically on top.
  */

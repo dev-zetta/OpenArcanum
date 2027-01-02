@@ -24,7 +24,7 @@ before(async () => {
     stdin: {
       contents: `export {createAuthorityServer} from './@openarcanum/agate/src/server/authority/AuthorityServer';
     export {loadOriginalPotionContent} from './@openarcanum/agate/src/server/authority/OriginalPotionContent';
-    export {composeFiles} from './scripts/stage-potion-expedition.mts';`,
+    export {composeFiles} from './scripts/import/stage-potion-expedition.mts';`,
       resolveDir: root,
       sourcefile: 'created-potions-test.ts',
     },

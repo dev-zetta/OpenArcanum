@@ -116,7 +116,7 @@
   rendering, lighting, occlusion, animations, dialogue, combat, or input.
   Unit tests and headless smokes verify state transitions, not visual fidelity.
 - **Capture and visually inspect live WebGPU frames every time:**
-  - Run `node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts --smoke-game --smoke-rc1-hud --game-screenshot=local-data/research/<date>-<topic>`
+  - Run `node scripts/with-local-tmp.mts node scripts/launch/retail-oamod-launch.cts --smoke-game --smoke-rc1-hud --game-screenshot=local-data/research/<date>-<topic>`
     (or the targeted `--smoke-*` scenario with `--game-screenshot=...` and
     `--show` for native pointer/keyboard input).
   - Open and **visually inspect** the captured PNGs (world, lighting, sprite

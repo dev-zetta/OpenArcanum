@@ -17,7 +17,7 @@ be treated as an empty cell to terminate a flood.
 Run the importer into a separate output directory and review the result:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-roof-occlusion.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-roof-occlusion.mts \
   --executable /absolute/path/to/Arcanum.exe \
   --shade-mes /absolute/path/to/roofshade.mes \
   --shade-source-entry art/roof/roofshade.mes \

@@ -10,7 +10,7 @@ const { createScriptEyeCandyFixture } =
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 let importer: any
 before(async () => {
-  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import-script-eye-candy.mts')).href)
+  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import/import-script-eye-candy.mts')).href)
 })
 async function fixture(t: import('node:test').TestContext, options: { palette1?: boolean } = {}) {
   const base = await fs.mkdtemp(path.join(process.env.TMPDIR!, 'script-eye-candy-import-')),

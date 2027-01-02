@@ -13,9 +13,9 @@ const { native } =
   require('./fixtures/original-generators.cts') as import('./fixtures/original-generators.cts').OwnedOriginalGeneratorsFixtures
 const { artwork } =
   require('./fixtures/original-startup.cts') as import('./fixtures/original-startup.cts').OwnedOriginalStartupFixtures
-let importer: typeof import('../../../scripts/import-schematic-items.mts')
+let importer: typeof import('../../../scripts/import/import-schematic-items.mts')
 before(async () => {
-  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import-schematic-items.mts')).href)
+  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import/import-schematic-items.mts')).href)
 })
 const hash = (v: Uint8Array) => createHash('sha256').update(v).digest('hex')
 /** A store-only ZIP fixture, independent of the production reader. */

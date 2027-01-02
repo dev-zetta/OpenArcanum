@@ -28,10 +28,10 @@ Status on 2026-12-09. The first beta (`v1.0.0-beta.1`, tag `v1.0.0-beta.1`) ship
 
 - [x] Implement read-only `RetailDatVirtualFs.cts` over the 6 pinned Arcanum 1.0.7.4 `.dat` archives + loose overrides with bounded LRU caching (zero multi-GB file duplication, 101,643 resources indexed at ~9.5 MiB cache).
 - [x] Implement on-demand `RetailWorldMaterializer.cts` converting all 81 maps / 1,663 sectors, `.mob`/`.pro` entities, `.jmp` exits, `.art` sprites, and `.mp3`/`.wav` audio on demand directly from `RetailDatVirtualFs`.
-- [x] Add `scripts/audit-retail-script-corpus.mts` (`npm run audit:retail-scripts`) auditing all 2,423 `.scr` scripts & 711 `.dlg` dialogues (55,458 lines) and implement campaign-critical opcodes in `RetailScriptOpcodeRuntime.ts`.
+- [x] Add `scripts/verify/audit-retail-script-corpus.mts` (`npm run audit:retail-scripts`) auditing all 2,423 `.scr` scripts & 711 `.dlg` dialogues (55,458 lines) and implement campaign-critical opcodes in `RetailScriptOpcodeRuntime.ts`.
 
 ### C5 — Generalized NPC Combat/AI, Extended Full Campaign (Crash Site → The Void) & `v1.0.0-beta.2` Release
 
 - [x] Generalize arbitrary-NPC combat (attack, ranged, spell damage, death, atomic corpse loot, 20-tile proximity XP), recurring `Heartbeat`/`event10` NPC AI agendas, Overland random encounters, and train/ship fast travel across any loaded map (`GeneralNpcAiAndTravelCoordinator.ts`).
-- [x] Verify extended full-campaign progression (Crash Site → Shrouded Hills → Dernholm → Black Root → Tarant → Caladon → Isle of Despair → Quintarra → T'sen-Ang → Vendigroth → The Void → Epilogue Slides) in 2-player co-op + live retail `.dat` streaming (`scripts/verify-beta2-campaign.mts`), plus `<= 50 ms` 4-player co-op benchmark under bounded memory caps.
+- [x] Verify extended full-campaign progression (Crash Site → Shrouded Hills → Dernholm → Black Root → Tarant → Caladon → Isle of Despair → Quintarra → T'sen-Ang → Vendigroth → The Void → Epilogue Slides) in 2-player co-op + live retail `.dat` streaming (`scripts/verify/verify-beta2-campaign.mts`), plus `<= 50 ms` 4-player co-op benchmark under bounded memory caps.
 - [x] Pass 100% green CI across Linux AppImage, Windows x64, macOS arm64, headless dedicated server, and full unit/UI/smoke suites, and publish `v1.0.0-beta.2` GitHub prerelease.

@@ -21,7 +21,7 @@ before(async () => {
         ...(walkStore
           ? [
               "import {installPcMotionBenchmarkStore} from './server/authority/AuthorityPcMotionState'",
-              `import {${store} as createWalkState} from '../../../scripts/alpha-walk-state.mts'`,
+              `import {${store} as createWalkState} from '../../../scripts/verify/alpha-walk-state.mts'`,
               'installPcMotionBenchmarkStore(createWalkState)',
             ]
           : []),

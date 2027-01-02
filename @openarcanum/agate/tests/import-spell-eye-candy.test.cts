@@ -7,9 +7,9 @@ const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { createSpellEyeCandyFixture } =
   require('./fixtures/original-spell-eye-candy.cts') as import('./fixtures/original-spell-eye-candy.cts').SpellEyeCandyFixtures
-let importer: typeof import('../../../scripts/import-spell-eye-candy.mts')
+let importer: typeof import('../../../scripts/import/import-spell-eye-candy.mts')
 before(async () => {
-  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import-spell-eye-candy.mts')).href)
+  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import/import-spell-eye-candy.mts')).href)
 })
 async function fixture(t: import('node:test').TestContext, timed = false) {
   const base = await fs.mkdtemp(path.join(process.env.TMPDIR!, 'spell-eye-candy-import-'))

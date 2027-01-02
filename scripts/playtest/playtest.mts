@@ -7,14 +7,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 
-import { analyzeVideoProfileBundle } from '../analyze-video-profile.mts'
+import { analyzeVideoProfileBundle } from '../verify/analyze-video-profile.mts'
 
 const execFileAsync = promisify(execFile)
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 export const REPO_ROOT = path.resolve(SCRIPT_DIR, '../..')
 const WITH_LOCAL_TMP = path.join(REPO_ROOT, 'scripts/with-local-tmp.mts')
-const RETAIL_LAUNCH = path.join(REPO_ROOT, 'scripts/retail-oamod-launch.cts')
+const RETAIL_LAUNCH = path.join(REPO_ROOT, 'scripts/launch/retail-oamod-launch.cts')
 const INSTALL_PERFETTO = path.join(REPO_ROOT, 'scripts/playtest/install-perfetto.py')
 const TRACE_PROCESSOR = path.join(REPO_ROOT, 'local-data/tools/perfetto/trace_processor_shell')
 export const DEFAULT_SESSION_FILE = path.join(REPO_ROOT, 'local-tmp/playtest/session.json')

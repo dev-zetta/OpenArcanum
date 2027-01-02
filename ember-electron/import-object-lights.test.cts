@@ -9,9 +9,9 @@ const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { native } =
   require('../@openarcanum/agate/tests/fixtures/original-generators.cts') as import('../@openarcanum/agate/tests/fixtures/original-generators.cts').OwnedOriginalGeneratorsFixtures
-let runImport: typeof import('../scripts/import-object-lights.mts').importObjectLights
+let runImport: typeof import('../scripts/import/import-object-lights.mts').importObjectLights
 before(async () => {
-  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-object-lights.mts')).href))
+  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-object-lights.mts')).href))
     .importObjectLights
 })
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')

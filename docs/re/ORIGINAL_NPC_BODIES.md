@@ -165,7 +165,7 @@ items and artwork.
 
 ### Equipped dagger inputs
 
-`scripts/import-pc-motion.mts ... --dagger` imports the dagger swing into a
+`scripts/import/import-pc-motion.mts ... --dagger` imports the dagger swing into a
 version 9 motion catalog. The validator checks the native frame motion and
 atlas for all rotations and palettes. The normal and low dagger requests
 use the same Attack clip through the original missing-art table. Builds that

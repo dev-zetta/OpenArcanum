@@ -305,14 +305,14 @@ movement image reads those instance deltas. Auto-close queries the actual loaded
 creatures and current life state. Client snapshots carry the authoritative frame,
 so presentation follows intermediate frames as well as the final pose.
 
-Private `scripts/import-portal-art.mts` copies605 original Portal ART files and
+Private `scripts/import/import-portal-art.mts` copies605 original Portal ART files and
 their MES table from the local archive into the selected data root. The loader
 checks source hashes and the converted atlas's frame count, FPS, flags and resource
 path. Repeating an identical import is a no-op; an edited source is refused.
 Already converted source atlases are required. Run through the local launcher:
 
 ```sh
-npm run local -- node scripts/import-portal-art.mts ARCHIVE DATA_ROOT FRESH_REPORT
+npm run local -- node scripts/import/import-portal-art.mts ARCHIVE DATA_ROOT FRESH_REPORT
 ```
 
 The shop replay follows an actual fresh-start Native RunTo, then resumes its

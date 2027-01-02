@@ -29,7 +29,7 @@ jobs:
         run: |
           (cd local-data/beta-server && sha256sum --check SHA256SUMS && tar -xzf openarcanum-server-*.tar.gz && ./openarcanum-server-*/openarcanum-server.sh --help)
           DIR=$(ls -d local-data/beta-server/openarcanum-server-*/ | head -n 1)
-          node scripts/smoke-packaged-authority.mts --authority "${DIR}@openarcanum/agate/dist/authority.cjs" --data-path "${DIR}examples/inventory-workshop/data"
+          node scripts/verify/smoke-packaged-authority.mts --authority "${DIR}@openarcanum/agate/dist/authority.cjs" --data-path "${DIR}examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-dedicated-server-linux-x86_64
@@ -73,7 +73,7 @@ jobs:
           Expand-Archive -Path $file -DestinationPath unpacked -Force
           Pop-Location
           $stage = (Get-ChildItem -Directory local-data/beta-win64/unpacked | Select-Object -First 1).FullName
-          node scripts/smoke-packaged-authority.mts --authority "$stage/resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "$stage/resources/app/examples/inventory-workshop/data"
+          node scripts/verify/smoke-packaged-authority.mts --authority "$stage/resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "$stage/resources/app/examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-beta-win32-x64
@@ -103,7 +103,7 @@ jobs:
         run: |
           (cd local-data/beta-macos && shasum -a 256 -c SHA256SUMS && mkdir -p unpacked && tar -xzf OpenArcanum-*.tar.gz -C unpacked)
           STAGE=$(ls -d local-data/beta-macos/unpacked/OpenArcanum-* | head -n 1)
-          node scripts/smoke-packaged-authority.mts --authority "${STAGE}/OpenArcanum.app/Contents/Resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "${STAGE}/OpenArcanum.app/Contents/Resources/app/examples/inventory-workshop/data"
+          node scripts/verify/smoke-packaged-authority.mts --authority "${STAGE}/OpenArcanum.app/Contents/Resources/app/@openarcanum/agate/dist/authority.cjs" --data-path "${STAGE}/OpenArcanum.app/Contents/Resources/app/examples/inventory-workshop/data"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: openarcanum-beta-darwin

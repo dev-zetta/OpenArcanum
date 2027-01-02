@@ -54,7 +54,7 @@ before(async () => {
   loaded.paths = Module._nodeModulePaths(root)
   loaded._compile(result.outputFiles[0]!.text, moduleFile)
   api = loaded.exports
-  compiler = await import(pathToFileURL(path.join(root, 'scripts/build-game-scripts.mts')).href)
+  compiler = await import(pathToFileURL(path.join(root, 'scripts/build/build-game-scripts.mts')).href)
 })
 async function fixture(t: import('node:test').TestContext, code = compiled) {
   const directory = await fs.mkdtemp(path.join(process.env.TMPDIR!, 'script-provenance-'))

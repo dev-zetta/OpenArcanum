@@ -56,7 +56,7 @@ Generated catalogs, copied audio and extraction provenance remain ignored local
 data; the importer and SDK are redistributable.
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-sound-schemes.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-sound-schemes.mts \
   path/to/schemeindex.mes path/to/schemelist.mes path/to/Sound \
   path/to/new-output-directory 4 25 29 30 52
 ```

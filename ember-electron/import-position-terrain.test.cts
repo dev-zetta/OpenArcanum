@@ -7,9 +7,9 @@ const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { ownedZip } = require('./art-test-fixtures.cts') as { ownedZip: import('./art-test-fixtures.cts').OwnedZip }
-let runImport: typeof import('../scripts/import-position-terrain.mts').importPositionTerrain
+let runImport: typeof import('../scripts/import/import-position-terrain.mts').importPositionTerrain
 before(async () => {
-  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-position-terrain.mts')).href))
+  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-position-terrain.mts')).href))
     .importPositionTerrain
 })
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')

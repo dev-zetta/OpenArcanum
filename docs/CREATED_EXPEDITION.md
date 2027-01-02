@@ -26,7 +26,7 @@ After building scripts and preparing the local potion import, run from the
 repository root:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/stage-potion-expedition.mts \
+node scripts/with-local-tmp.mts node scripts/import/stage-potion-expedition.mts \
   --potion-data local-data/workshops/healing-potions-attempt1/data
 npm run start:potion-expedition
 ```

@@ -7,9 +7,9 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
-let api: typeof import('../scripts/import-wall-occlusion.mts')
+let api: typeof import('../scripts/import/import-wall-occlusion.mts')
 before(async () => {
-  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-wall-occlusion.mts')).href)
+  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-wall-occlusion.mts')).href)
 })
 const sha = (raw: Uint8Array) => createHash('sha256').update(raw).digest('hex')
 function profile(): Buffer {

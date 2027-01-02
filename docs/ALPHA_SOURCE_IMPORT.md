@@ -204,7 +204,7 @@ records input fingerprints, the winning archive entry or loose source and the
 size and SHA-256 of each output. Keep the output in ignored local storage.
 The stage retains the installed native mobile aggregates for both maps when
 present, and checks their exact SHA-256 hashes. Region conversion requires
-the matching aggregate. [Pinned map inputs](../scripts/alpha-source-profile.mts)
+the matching aggregate. [Pinned map inputs](../scripts/import/alpha-source-profile.mts)
 
 An unsupported executable, archive, patch or archive ignore list produces an
 error. The output must be a new directory outside the original installation.
@@ -263,7 +263,7 @@ ownership exception. [Native ground source census](re/ORIGINAL_GROUND_SOURCES.md
 npm run import:alpha-scripts -- --source local-tmp/scratch/shrouded-hills-source --out local-tmp/scratch/shrouded-hills-scripts
 npm run build:types
 npm run build:engine
-npm run local -- node scripts/build-game-scripts.mts --source local-tmp/scratch/shrouded-hills-scripts/src --output local-tmp/scratch/shrouded-hills-scripts/dist
+npm run local -- node scripts/build/build-game-scripts.mts --source local-tmp/scratch/shrouded-hills-scripts/src --output local-tmp/scratch/shrouded-hills-scripts/dist
 ```
 
 The import converts SCR1321 and SCR1322 and the temple tile script SCR2606 with

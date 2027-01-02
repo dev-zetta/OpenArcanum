@@ -83,7 +83,7 @@ npm run benchmark:coop                # 4-player + observer authority tick laten
 For live visual gameplay QA (captures 20 full-screen WebGPU PNGs across launcher, chargen, HUD, combat, modals, and world map):
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/retail-oamod-launch.cts \
+node scripts/with-local-tmp.mts node scripts/launch/retail-oamod-launch.cts \
   --smoke-game --smoke-rc1-hud \
   --game-screenshot=local-data/research/visual-audit
 ```

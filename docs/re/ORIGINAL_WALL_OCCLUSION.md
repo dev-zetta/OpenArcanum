@@ -12,7 +12,7 @@ local executable into a **separate output directory**, then review the generated
 files before adding them to a converted world:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-wall-occlusion.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-wall-occlusion.mts \
   --executable /absolute/path/to/Arcanum.exe \
   --output local-data/wall-occlusion-import
 ```

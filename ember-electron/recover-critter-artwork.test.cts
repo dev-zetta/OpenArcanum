@@ -5,9 +5,9 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { ownedZip } = require('./art-test-fixtures.cts') as { ownedZip: import('./art-test-fixtures.cts').OwnedZip }
-let recover: typeof import('../scripts/recover-critter-artwork.mts').recoverCritterArtwork
+let recover: typeof import('../scripts/import/recover-critter-artwork.mts').recoverCritterArtwork
 before(async () => {
-  recover = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/recover-critter-artwork.mts')).href))
+  recover = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/recover-critter-artwork.mts')).href))
     .recoverCritterArtwork
 })
 async function fixture(t: import('node:test').TestContext) {

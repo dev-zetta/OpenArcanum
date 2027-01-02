@@ -1172,7 +1172,7 @@ direct API and mutation-path full check intact:
      `rewardedQuestIds`, `questStates`, `questState`, `knowsRumor`, and
      `areaKnown` so `progression.stateForDraft()` no longer `structuredClone`s
      the entire player campaign object on every tick.
-5. **Campaign benchmark stability (`scripts/alpha-desktop-client.cts`):** Added a
+5. **Campaign benchmark stability (`scripts/verify/alpha-desktop-client.cts`):** Added a
    2-rAF settle and `charisma === 9 && points === 4` check after clicking
    `refresh-character` before calling `refreshCompanions()` so faster authority
    responses do not race an in-flight character request.

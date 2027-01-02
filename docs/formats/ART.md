@@ -4,11 +4,11 @@ Audit date: 2026-10-14. This document describes the current conversion/rendering
 
 ## Native PC motion and attack content
 
-`scripts/import-pc-motion.mts` imports the reviewed human male underwear PC 16086
+`scripts/import/import-pc-motion.mts` imports the reviewed human male underwear PC 16086
 profile from a local ART archive and a separately supplied native PC prototype:
 
 ```sh
-npm run local -- node scripts/import-pc-motion.mts \
+npm run local -- node scripts/import/import-pc-motion.mts \
   local-data/unpacked_data.zip /path/to/16086.pro local-data/imports/pc-motion-v6
 ```
 

@@ -89,7 +89,7 @@ hashes and compiled script identities participate in save compatibility.
 
 ## Import and owned example
 
-`scripts/import-jump-points.mts` accepts the original ZIP, complete MapList MES,
+`scripts/import/import-jump-points.mts` accepts the original ZIP, complete MapList MES,
 explicit map alias/key rows and an optional retained MapList extraction
 receipt. It rejects missing, ambiguous and template suppliers. It retains raw
 records in order, validates the finished catalog with the actual runtime

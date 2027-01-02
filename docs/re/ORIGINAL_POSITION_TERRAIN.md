@@ -84,7 +84,7 @@ The private import CLI retains complete SECs and one original tile-name table
 from a supplied ZIP:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-position-terrain.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-position-terrain.mts \
   --archive /path/to/original-data.zip \
   --map "Your map" \
   --output local-data/position-terrain-candidate

@@ -10,9 +10,9 @@ const { buildArtAtlases } =
   require('../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/ArtAtlas.cjs')
 const { createTownmapNoteIconFixture } =
   require('../@openarcanum/agate/tests/fixtures/original-townmap-note-icons.cts') as import('../@openarcanum/agate/tests/fixtures/original-townmap-note-icons.cts').OriginalTownmapNoteIconFixtures
-let api: typeof import('../scripts/import-townmap-note-icons.mts')
+let api: typeof import('../scripts/import/import-townmap-note-icons.mts')
 before(async () => {
-  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-townmap-note-icons.mts')).href)
+  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-townmap-note-icons.mts')).href)
 })
 const indexes = [142, 144, 141, 143, 204, 205, 206, 814]
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')

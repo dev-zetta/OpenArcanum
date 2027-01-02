@@ -4,9 +4,9 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
-let inspect: typeof import('../scripts/inspect-art.mts').inspectArt
+let inspect: typeof import('../scripts/import/inspect-art.mts').inspectArt
 before(async () => {
-  inspect = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/inspect-art.mts')).href)).inspectArt
+  inspect = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/inspect-art.mts')).href)).inspectArt
 })
 function ownedArt() {
   const bytes = Buffer.alloc(132 + 1024 + 28 + 1)

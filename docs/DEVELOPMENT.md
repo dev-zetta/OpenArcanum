@@ -129,7 +129,7 @@ frame-rate switch; ordinary application defaults remain unchanged. With
 
 ```sh
 node scripts/with-local-tmp.mts xvfb-run -a -s '-screen 0 1280x1024x24' \
-  node scripts/workshop-launch.cts --smoke-game --show --disable-frame-rate-limit
+  node scripts/launch/workshop-launch.cts --smoke-game --show --disable-frame-rate-limit
 ```
 
 Add `--smoke-container-only` for the labelled focused Container diagnostic.
@@ -860,7 +860,7 @@ Automated tests and native Linux checks pass.
 
 [AI documentation](AI.md#npc-door-traversal) specifies capability catalogs,
 planning/action boundaries and limits. Import the reviewed original projection
-with `npm run build:converter` followed by `node scripts/import-ai-packets.mts`.
+with `npm run build:converter` followed by `node scripts/import/import-ai-packets.mts`.
 Original catalog/provenance/binary evidence remains ignored under `local-data/`;
 the import does not overwrite an edited catalog. The owned example has one
 independently authored permission entry, not the retail table. Original NPC

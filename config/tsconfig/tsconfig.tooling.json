@@ -12,9 +12,8 @@
     "esModuleInterop": true
   },
   "include": [
-    "../../scripts/*.mts",
-    "../../scripts/*.cts",
-    "../../scripts/playtest/*.mts",
+    "../../scripts/**/*.mts",
+    "../../scripts/**/*.cts",
     "../../*.mts",
     "../../types/tooling.d.ts"
   ]

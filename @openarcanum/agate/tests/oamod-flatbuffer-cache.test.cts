@@ -243,7 +243,7 @@ test('Offline importFullRetailWorld converter emits seekable .oamod archives wit
       'utf8',
     )
 
-    const { importFullRetailWorld } = await import('../../../scripts/import-retail-world.mts')
+    const { importFullRetailWorld } = await import('../../../scripts/import/import-retail-world.mts')
     const summary = await importFullRetailWorld(fakeRetail, outModule, {
       verifyRetailHashes: false,
       maps: 'none',

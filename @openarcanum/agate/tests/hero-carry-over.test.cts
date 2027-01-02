@@ -85,7 +85,7 @@ before(async () => {
     path.join(root, 'app'),
     'gui-bridge.ts',
   )
-  importApi = await import(path.join(root, 'scripts/import-retail-world.mts'))
+  importApi = await import(path.join(root, 'scripts/import/import-retail-world.mts'))
 })
 
 function makeRuntime() {

@@ -133,7 +133,7 @@ if (process.argv[1]?.endsWith('electron-launch.cts') &&
 }
 `,
   )
-  const output = run(['scripts/electron-launch.cts'], {
+  const output = run(['scripts/launch/electron-launch.cts'], {
     OPENARCANUM_LOCAL_TMP_ROOT: '',
     TMPDIR: os.homedir(),
     TMP: os.homedir(),
@@ -168,7 +168,7 @@ if(process.argv[1]?.endsWith('electron-launch.cts')){
   )
   const result = spawnSync(
     process.execPath,
-    [launcher, 'node', 'scripts/electron-launch.cts', '--smoke-source-pc-walk', '--game-smoke-report=' + report],
+    [launcher, 'node', 'scripts/launch/electron-launch.cts', '--smoke-source-pc-walk', '--game-smoke-report=' + report],
     {
       cwd: root,
       env: { ...process.env, NODE_OPTIONS: '--require ' + JSON.stringify(preload) },

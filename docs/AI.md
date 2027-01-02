@@ -718,7 +718,7 @@ To import the reviewed permission projection privately:
 
 ```sh
 npm run build:converter
-node scripts/import-ai-packets.mts
+node scripts/import/import-ai-packets.mts
 ```
 
 The CLI reads `local-data/unpacked_data.zip` / `rules/ai_params.mes`, validates all
@@ -825,7 +825,7 @@ Run the owned module with `npm run start:workshop`. To run the focused native
 scenario on a graphical desktop after building:
 
 ```sh
-node scripts/workshop-launch.cts --smoke-game --smoke-ai --show --game-lifecycle
+node scripts/launch/workshop-launch.cts --smoke-game --smoke-ai --show --game-lifecycle
 ```
 
 These checks establish the owned behavior and tested Linux desktop boundary;
@@ -849,7 +849,7 @@ Reports and `verification-summary.json` are private under
 After building, run the focused scenario on a graphical desktop with:
 
 ```sh
-node scripts/workshop-launch.cts --smoke-game --smoke-follow --show --game-lifecycle
+node scripts/launch/workshop-launch.cts --smoke-game --smoke-follow --show --game-lifecycle
 ```
 
 For normal play, run `npm run start:workshop` and use the **Companions** panel.

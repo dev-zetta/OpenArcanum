@@ -10,9 +10,9 @@ const { buildArtAtlases } =
   require('../@openarcanum/asset-converter/dist/src/art/ArtAtlas.cjs') as typeof import('../@openarcanum/asset-converter/lib/src/art/ArtAtlas.cjs')
 const { ownedSelectedIconArt } =
   require('../@openarcanum/agate/tests/fixtures/original-selected-icons.cts') as import('../@openarcanum/agate/tests/fixtures/original-selected-icons.cts').OriginalSelectedIconFixtures
-let api: typeof import('../scripts/import-selected-icons.mts')
+let api: typeof import('../scripts/import/import-selected-icons.mts')
 before(async () => {
-  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-selected-icons.mts')).href)
+  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-selected-icons.mts')).href)
 })
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 async function fixture(t: import('node:test').TestContext) {

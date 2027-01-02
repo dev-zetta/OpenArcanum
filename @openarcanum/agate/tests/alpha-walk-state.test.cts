@@ -2,7 +2,7 @@
 const walkAssert: typeof import('node:assert/strict') = require('node:assert/strict')
 const { test: walkTest } = require('node:test') as typeof import('node:test')
 const { createRegistryWalkState, createTxRefWalkState } =
-  require('../../../scripts/alpha-walk-state.mts') as typeof import('../../../scripts/alpha-walk-state.mts')
+  require('../../../scripts/verify/alpha-walk-state.mts') as typeof import('../../../scripts/verify/alpha-walk-state.mts')
 
 for (const [name, create] of Object.entries({ registry: createRegistryWalkState, txref: createTxRefWalkState })) {
   walkTest(`${name} rejects a stale motion write after the same pose is reinstalled`, () => {

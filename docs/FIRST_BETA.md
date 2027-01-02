@@ -50,7 +50,7 @@ the ground up:
 
 ### B1 — Donor-Free Full Retail Importer & Versioned Module Manifests
 
-- [x] Build a donor-free Arcanum 1.0.7.4 full retail importer (`scripts/import-retail-world.mts` / `npm run import:retail`) indexing all 101,643 resources, 81 maps, 1,663 sectors, 45 jump points, 2,420 scripts, 711 dialogues, 223 spell definitions, 128 schematics, and 395 background records with zero `--melee-content`/`--dagger-content` donor directories.
+- [x] Build a donor-free Arcanum 1.0.7.4 full retail importer (`scripts/import/import-retail-world.mts` / `npm run import:retail`) indexing all 101,643 resources, 81 maps, 1,663 sectors, 45 jump points, 2,420 scripts, 711 dialogues, 223 spell definitions, 128 schematics, and 395 background records with zero `--melee-content`/`--dagger-content` donor directories.
 - [x] Implement versioned `module.json` manifest loading, semver dependency/conflict/cycle validation, deterministic topological load ordering, and composite SHA-256 `manifestHash` calculation (`ModuleManifest.ts`, verified in `module-manifest-b1.test.cts` and auto-loaded by `AuthorityServer`).
 - [x] Unify fragmented Alpha opt-in runtime profiles into `UnifiedRulesProfile.ts` (`source-native-unified-v1` / `owned-workshop-v1`) driven by `module.json`.
 
@@ -87,6 +87,6 @@ the ground up:
 
 ### B7 — Cross-Platform Packaging, Performance Gates & Beta Release
 
-- [x] Verify `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map workloads under bounded process memory caps (`scripts/benchmark-coop-4player.mts` / `npm run benchmark:coop`: 4 players + 1 observer across 2 maps, `p50=5.64 ms`, `p95=16.98 ms`, `max=17.19 ms`, `rss=210.5 MiB`).
+- [x] Verify `<= 50 ms` authority tick p95 across singleplayer and 4-player co-op multi-map workloads under bounded process memory caps (`scripts/verify/benchmark-coop-4player.mts` / `npm run benchmark:coop`: 4 players + 1 observer across 2 maps, `p50=5.64 ms`, `p95=16.98 ms`, `max=17.19 ms`, `rss=210.5 MiB`).
 - [x] Build and qualify clean-environment packaging scripts and CI workflows for Linux AppImage (`linux-appimage.yml`), Windows x64, macOS (`package-desktop-bundle.mts`), and display-free headless dedicated server (`package-dedicated-server.mts` / `beta-packages.yml`).
 - [x] Publish `v1.0.0-beta.1` GitHub prerelease with packages, checksums, feature/spell/script coverage matrix, hosting guide, and known limitations.

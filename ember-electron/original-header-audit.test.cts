@@ -4,9 +4,9 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const syncFs = require('node:fs') as typeof import('node:fs')
 const path = require('node:path') as typeof import('node:path')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
-let audit: typeof import('../scripts/audit-original-headers.mts')
+let audit: typeof import('../scripts/verify/audit-original-headers.mts')
 before(async () => {
-  audit = await import(pathToFileURL(path.resolve(__dirname, '../scripts/audit-original-headers.mts')).href)
+  audit = await import(pathToFileURL(path.resolve(__dirname, '../scripts/verify/audit-original-headers.mts')).href)
 })
 
 test('header integer reader preserves C precedence, unsigned literals, octal, aliases and signed arithmetic', () => {

@@ -13,7 +13,7 @@ import {
   runPerfettoQuery,
   stopPlaytestSession,
 } from './playtest.mts'
-import { analyzeVideoProfileBundle } from '../analyze-video-profile.mts'
+import { analyzeVideoProfileBundle } from '../verify/analyze-video-profile.mts'
 
 interface JsonRpcRequest {
   readonly jsonrpc?: string

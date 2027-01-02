@@ -5,9 +5,9 @@ const fs = require('node:fs/promises') as typeof import('node:fs/promises')
 const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
-let importer: typeof import('../../../scripts/import-ai-packets.mts')
+let importer: typeof import('../../../scripts/import/import-ai-packets.mts')
 before(async () => {
-  importer = await import('../../../scripts/import-ai-packets.mts')
+  importer = await import('../../../scripts/import/import-ai-packets.mts')
 })
 const row = (id: number, permission: number) =>
   `{${id}}{10 20 3 20 6 -1000 2001 1000 2 0 -1000 2001 100 50 20 1 ${permission}}`

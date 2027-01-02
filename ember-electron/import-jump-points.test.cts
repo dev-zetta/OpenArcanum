@@ -8,9 +8,9 @@ const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { ownedZip } = require('./art-test-fixtures.cts') as { ownedZip: import('./art-test-fixtures.cts').OwnedZip }
-let runImport: typeof import('../scripts/import-jump-points.mts').importJumpPoints
+let runImport: typeof import('../scripts/import/import-jump-points.mts').importJumpPoints
 before(async () => {
-  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-jump-points.mts')).href))
+  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-jump-points.mts')).href))
     .importJumpPoints
 })
 const hash = (raw: Uint8Array) => createHash('sha256').update(raw).digest('hex')

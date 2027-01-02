@@ -60,7 +60,7 @@ identities reject; development save migration is not provided.
 
 ## Follower standing-art admission (2026-11-17)
 
-`scripts/import-npc-rotation-art.mts` captures an original NPC's standing
+`scripts/import/import-npc-rotation-art.mts` captures an original NPC's standing
 art independently of its combat animations. It shares the combat importer's
 MOB/PRO, original name/fallback-table and atlas conversion path. The output
 contains `rules/OriginalNpcRotation.json`, raw suppliers and all eight standing
@@ -70,7 +70,7 @@ identical imports are no-ops and changed imports produce separate candidates.
 Run it through the local scratch launcher:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-npc-rotation-art.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-npc-rotation-art.mts \
   ARCHIVE NATIVE_MOB NATIVE_PRO SOURCE_ACTOR_ID PRIVATE_OUTPUT
 ```
 

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { extensions, classicEmberSupport, ember } from '@embroider/vite'
 import { babel } from '@rollup/plugin-babel'
-import { buildEmbeddedRuleBundlesModule } from './scripts/rule-bundles-manifest.mts'
+import { buildEmbeddedRuleBundlesModule } from './scripts/build/rule-bundles-manifest.mts'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 const browserShims = path.join(root, '@openarcanum/agate/src/client/browser-shims')

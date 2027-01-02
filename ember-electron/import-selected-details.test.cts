@@ -6,9 +6,9 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
-let api: typeof import('../scripts/import-selected-details.mts')
+let api: typeof import('../scripts/import/import-selected-details.mts')
 before(async () => {
-  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-selected-details.mts')).href)
+  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-selected-details.mts')).href)
 })
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const statuses = '{27}{Owned magical}\n{10}{Owned unlocked}\n{9}{Owned locked}\n{26}{Owned jammed}\n'

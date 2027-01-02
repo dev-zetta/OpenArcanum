@@ -109,7 +109,7 @@ overlay; it does not establish original dialogue, recruitment or campaign parity
 ## Ember/QUnit tests
 
 `npm run test:ui` builds the development UI (including `tests/index.html`) and
-launches `node scripts/electron-launch.cts --ui-test`. This mode loads the real
+launches `node scripts/launch/electron-launch.cts --ui-test`. This mode loads the real
 QUnit suite at `serve://app/tests/index.html` and waits for completion rather than
 the application readiness marker. The test helper hooks QUnit in the page world
 and reports assertion failures and final counts through

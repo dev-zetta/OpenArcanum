@@ -113,12 +113,12 @@ pixel parity.
 Whole explicit loose private suppliers can be staged with:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-selected-details.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-selected-details.mts \
   --intgame /absolute/private/mes/intgame.mes \
   --source-entry mes/intgame.mes \
   --output local-data/imports/selected-details
 
-node scripts/with-local-tmp.mts node scripts/import-selected-icons.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-selected-icons.mts \
   --names /absolute/private/art/interface/interface.mes \
   --art-root /absolute/private/art/interface \
   --indexes 435,436,437,786,832,833,834,835,836,837,838,839 \

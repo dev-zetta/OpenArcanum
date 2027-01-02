@@ -431,7 +431,7 @@ set local flag8, then ordinary Talk branches through SCR1041 entry0 to Float400.
 For the actual desktop launch, leave `OPENARCANUM_MODULE` unset, select that
 path with `OPENARCANUM_DATA_PATH`, set `OPENARCANUM_DEVELOPMENT_MAP=Arcanum1-024-fixed`
 and `OPENARCANUM_SCRIPT_MANIFEST=local-data/workshops/source-lukan-talk-attempt4/data/scripts/arcanum/manifest.json`,
-then use `node scripts/with-local-tmp.mts node scripts/electron-launch.cts --source-pc-walk`.
+then use `node scripts/with-local-tmp.mts node scripts/launch/electron-launch.cts --source-pc-walk`.
 The scene retains the separately authored nearby PC map entry and unchanged
 original NPC records; it does not prove arrival from the retail start location.
 

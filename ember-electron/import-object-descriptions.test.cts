@@ -6,9 +6,9 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
-let api: typeof import('../scripts/import-object-descriptions.mts')
+let api: typeof import('../scripts/import/import-object-descriptions.mts')
 before(async () => {
-  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-object-descriptions.mts')).href)
+  api = await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-object-descriptions.mts')).href)
 })
 const sha = (raw: Uint8Array) => createHash('sha256').update(raw).digest('hex')
 async function fixture(t: import('node:test').TestContext) {

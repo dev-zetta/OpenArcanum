@@ -7,9 +7,9 @@ const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { crc32 } = require('node:zlib') as typeof import('node:zlib')
 const objects =
   require('../../original-formats/dist/maps/OriginalObject.cjs') as typeof import('../../original-formats/src/maps/OriginalObject.cjs')
-let importer: typeof import('../../../scripts/import-npc-combat-art.mts')
+let importer: typeof import('../../../scripts/import/import-npc-combat-art.mts')
 before(async () => {
-  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import-npc-combat-art.mts')).href)
+  importer = await import(pathToFileURL(path.resolve(__dirname, '../../../scripts/import/import-npc-combat-art.mts')).href)
 })
 function id(kind: 'prototype' | 'blocked' | 'guid', number = 17190) {
   const b = Buffer.alloc(24)

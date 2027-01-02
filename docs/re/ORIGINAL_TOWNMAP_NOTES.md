@@ -108,7 +108,7 @@ preserved. Extraction, derivation and installation receipts are under
 Explicit loose private suppliers can be staged with:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-townmap-note-icons.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-townmap-note-icons.mts \
   --names /absolute/private/art/interface/interface.mes \
   --art-root /absolute/private/art/interface \
   --output local-data/imports/townmap-note-icons

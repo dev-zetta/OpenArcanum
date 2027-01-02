@@ -45,7 +45,7 @@ ordinary observer snapshots carry no Examine result.
 Install explicit whole loose MES suppliers with:
 
 ```sh
-node scripts/with-local-tmp.mts node scripts/import-object-descriptions.mts \
+node scripts/with-local-tmp.mts node scripts/import/import-object-descriptions.mts \
   --output /absolute/module/data \
   --description /absolute/source/description.mes \
   --gamedesc /absolute/source/gamedesc.mes \

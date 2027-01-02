@@ -107,7 +107,7 @@ desktop/Wine comparison.
 Use the redistributable importer with private original inputs:
 
 ```sh
-npm run local -- node scripts/import-npc-combat-art.mts \
+npm run local -- node scripts/import/import-npc-combat-art.mts \
   /path/to/unpacked_data.zip /path/to/actor.mob /path/to/actor.pro \
   Map/Sector/X/Y/Npc/actor.json /path/to/private-output
 ```

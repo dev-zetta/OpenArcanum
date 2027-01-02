@@ -6,9 +6,9 @@ const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { createHash } = require('node:crypto') as typeof import('node:crypto')
 const { ownedZip } = require('./art-test-fixtures.cts') as { ownedZip: import('./art-test-fixtures.cts').OwnedZip }
-let recover: typeof import('../scripts/recover-monster-artwork.mts').recoverMonsterArtwork
+let recover: typeof import('../scripts/import/recover-monster-artwork.mts').recoverMonsterArtwork
 before(async () => {
-  recover = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/recover-monster-artwork.mts')).href))
+  recover = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/recover-monster-artwork.mts')).href))
     .recoverMonsterArtwork
 })
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')

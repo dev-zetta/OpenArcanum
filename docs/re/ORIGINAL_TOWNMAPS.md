@@ -134,7 +134,7 @@ original-ground declaration and uses the same content parsers:
 
 ```sh
 node scripts/with-local-tmp.mts prlimit --data=1073741824:1073741824 --core=0 \
-  node --max-old-space-size=512 --max-semi-space-size=8 scripts/import-townmaps.mts \
+  node --max-old-space-size=512 --max-semi-space-size=8 scripts/import/import-townmaps.mts \
   --archive /path/to/original-data.zip \
   --data /path/to/private-module \
   --terrain-rules /path/to/private-module/rules/OriginalPositionTerrain.json \
@@ -247,7 +247,7 @@ the rendering profile can be selected using:
 
 ```sh
 node scripts/with-local-tmp.mts timeout --kill-after=5s 150s \
-  node scripts/electron-launch.cts \
+  node scripts/launch/electron-launch.cts \
   --smoke-game --show --use-gl=angle --use-angle=swiftshader \
   --enable-unsafe-swiftshader --disable-gpu-vsync --disable-frame-rate-limit \
   --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \

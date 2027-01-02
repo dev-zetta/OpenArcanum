@@ -68,7 +68,7 @@ for a private X11 display with software rendering.
 
 ```sh
 node scripts/with-local-tmp.mts node --max-old-space-size=512 --max-semi-space-size=8 \
-  scripts/verify-alpha-package-desktop.mts --appimage "$image" \
+  scripts/verify/verify-alpha-package-desktop.mts --appimage "$image" \
   --data "${XDG_DATA_HOME:-$HOME/.local/share}/openarcanum/shrouded-hills/melee-world" \
   --out local-data/linux-alpha-desktop --xvfb
 ```

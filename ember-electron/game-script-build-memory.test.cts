@@ -39,7 +39,7 @@ test('script compilation validates a module collection within a bounded heap and
   delete environment.NODE_TEST_CONTEXT
   const { stdout } = await run(
     process.execPath,
-    ['scripts/build-game-scripts.mts', '--source', source, '--output', output],
+    ['scripts/build/build-game-scripts.mts', '--source', source, '--output', output],
     {
       cwd: root,
       timeout: 45000,
@@ -72,7 +72,7 @@ test('script compilation validates a module collection within a bounded heap and
   const manifestPath = path.join(output, 'manifest.json')
   const beforeStats = await Promise.all([fs.stat(firstCompiledPath), fs.stat(firstSourcePath), fs.stat(manifestPath)])
   await new Promise(resolve => setTimeout(resolve, 25))
-  await run(process.execPath, ['scripts/build-game-scripts.mts', '--source', source, '--output', output], {
+  await run(process.execPath, ['scripts/build/build-game-scripts.mts', '--source', source, '--output', output], {
     cwd: root,
     timeout: 45000,
     maxBuffer: 64 * 1024,
@@ -89,7 +89,7 @@ test('script compilation validates a module collection within a bounded heap and
     `const payload = ${JSON.stringify(`updated:${payload}`)};\n` +
     `export default {id:'owned:memory0',realm:'server',entryPoints:{0:()=>payload.length}};\n`
   await fs.writeFile(path.join(source, '00.ts'), updatedZero)
-  await run(process.execPath, ['scripts/build-game-scripts.mts', '--source', source, '--output', output], {
+  await run(process.execPath, ['scripts/build/build-game-scripts.mts', '--source', source, '--output', output], {
     cwd: root,
     timeout: 45000,
     maxBuffer: 64 * 1024,

@@ -5,9 +5,9 @@ const path = require('node:path') as typeof import('node:path')
 const os = require('node:os') as typeof import('node:os')
 const { pathToFileURL } = require('node:url') as typeof import('node:url')
 const { ownedZip } = require('./art-test-fixtures.cts') as { ownedZip: import('./art-test-fixtures.cts').OwnedZip }
-let runImport: typeof import('../scripts/import-art.mts').importArt
+let runImport: typeof import('../scripts/import/import-art.mts').importArt
 before(async () => {
-  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import-art.mts')).href)).importArt
+  runImport = (await import(pathToFileURL(path.resolve(__dirname, '../scripts/import/import-art.mts')).href)).importArt
 })
 function ownedArt(color = 0x00112233) {
   const bytes = Buffer.alloc(132 + 2 * 1024 + 28 + 1)
