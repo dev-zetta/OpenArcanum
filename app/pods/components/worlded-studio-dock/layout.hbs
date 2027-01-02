@@ -918,14 +918,21 @@
             <input type="text" class="oa-we-input" placeholder="mod-slug-id" value={{this.newModSlug}} {{on "input" (fn this.updateTextField "newModSlug")}} />
             <input type="text" class="oa-we-input" placeholder="Display Name" value={{this.newModName}} {{on "input" (fn this.updateTextField "newModName")}} />
             <input type="text" class="oa-we-input" placeholder="Author" value={{this.newModAuthor}} {{on "input" (fn this.updateTextField "newModAuthor")}} />
+            <input type="text" class="oa-we-input" placeholder="Short description..." value={{this.newModDesc}} {{on "input" (fn this.updateTextField "newModDesc")}} />
             <button type="button" class="oa-we-btn oa-we-btn--accent" {{on "click" this.createModWorkspace}}>+ Create Git-Backed Mod</button>
           </div>
 
           <div class="oa-we-comp-card">
             <div class="oa-we-comp-hdr">Import .oamod Archive</div>
-            <input type="text" class="oa-we-input" placeholder="/path/to/mod.oamod" value={{this.importArchivePath}} {{on "input" (fn this.updateTextField "importArchivePath")}} />
+            <div class="oa-we-ref-row">
+              <input type="text" class="oa-we-input" placeholder="/path/to/mod.oamod" value={{this.importArchivePath}} {{on "input" (fn this.updateTextField "importArchivePath")}} />
+              <button type="button" class="oa-we-mini-btn" {{on "click" this.browseImportOamod}}>Browse…</button>
+            </div>
             <label><input type="checkbox" checked={{this.importUnpackWorkspace}} {{on "change" (fn this.toggleCheckboxField "importUnpackWorkspace")}} /> Unpack as editable Studio workspace</label>
-            <button type="button" class="oa-we-btn" {{on "click" this.importModOamod}}>📥 Validate &amp; Import .oamod</button>
+            <div class="oa-we-actions-row">
+              <button type="button" class="oa-we-btn" {{on "click" this.importModOamod}}>📥 Validate &amp; Import .oamod</button>
+              <button type="button" class="oa-we-btn" {{on "click" this.openModsFolder}}>📂 Folder</button>
+            </div>
           </div>
         </div>
 

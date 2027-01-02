@@ -1,0 +1,619 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Authentic Arcanum Bitmap-Framed Mod Manager & .oamod Publisher Modal
+
+.oa-modmgr-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10500;
+  background: rgba(4, 3, 2, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.oa-modmgr-shell {
+  position: relative;
+  width: min(820px, calc(100vw - 32px));
+  max-height: min(580px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  // Riveted hammered iron outer frame backed by charcreatetopbar.png slice
+  background-color: #2b2723;
+  background-image: var(--oa-arcanum-iron-rail, url("asset://gui/sprites/charcreatetopbar.png"));
+  background-repeat: repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  border: 2px solid #120e0a;
+  box-shadow:
+    inset 0 1px 0 rgba(212, 184, 128, 0.45),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.85),
+    0 18px 54px rgba(0, 0, 0, 0.94);
+  padding: 14px;
+}
+
+.oa-modmgr-corner {
+  position: absolute;
+  width: 36px;
+  height: 40px;
+  pointer-events: none;
+  z-index: 3;
+  background-repeat: no-repeat;
+  background-size: 36px 40px;
+  image-rendering: pixelated;
+
+  &--ul {
+    top: 4px;
+    left: 4px;
+    background-image: var(--oa-arcanum-corner-ul, none);
+  }
+  &--ur {
+    top: 4px;
+    right: 4px;
+    background-image: var(--oa-arcanum-corner-ur, none);
+  }
+  &--ll {
+    bottom: 4px;
+    left: 4px;
+    background-image: var(--oa-arcanum-corner-ll, none);
+  }
+  &--lr {
+    bottom: 4px;
+    right: 4px;
+    background-image: var(--oa-arcanum-corner-lr, none);
+  }
+}
+
+.oa-modmgr-interior {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  flex: 1;
+  padding: 16px 22px;
+  // Seamless carved Arcanum dark wood plank interior sampled from mpoptionsbackground.png
+  background-color: #291e14;
+  background-image: var(--oa-arcanum-wood-tile, none);
+  background-repeat: repeat;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  border: 2px solid #7e6330;
+  box-shadow:
+    inset 0 0 0 1px #0d0906,
+    inset 0 2px 12px rgba(0, 0, 0, 0.72);
+}
+
+.oa-modmgr-well {
+  background: rgba(8, 7, 5, 0.94);
+  border: 1px solid #967738;
+  box-shadow:
+    inset 0 0 0 1px #241b0f,
+    0 2px 4px rgba(0, 0, 0, 0.72);
+  padding: 10px 12px;
+}
+
+.oa-modmgr-header-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.oa-modmgr-title-well {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 9px 14px;
+}
+
+.oa-modmgr-title {
+  margin: 0;
+  font-family: "OA Display", "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #e9c46a;
+  text-shadow: 1px 2px 2px #000;
+  line-height: 1.15;
+}
+
+.oa-modmgr-subtitle {
+  margin: 3px 0 0;
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  color: #c7b48a;
+  line-height: 1.25;
+
+  code {
+    color: #e6d19a;
+    background: rgba(255, 224, 150, 0.08);
+    padding: 0 3px;
+    font-size: 11px;
+  }
+}
+
+.oa-modmgr-header-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 6px 4px 2px;
+}
+
+// Authentic Arcanum 3-state round brass close button (`lilcancel.png` 84x29 => 3 x 28x29)
+.oa-modmgr-sprite-close {
+  width: 28px;
+  height: 29px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url("asset://gui/sprites/lilcancel.png");
+  background-repeat: no-repeat;
+  background-size: 84px 29px;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+
+  &:hover {
+    background-position: -28px 0;
+  }
+  &:active {
+    background-position: -56px 0;
+  }
+}
+
+// Authentic Arcanum 3-state refresh button (`mprefreshbutton.png` 69x23 => 3 x 23x23)
+.oa-modmgr-sprite-refresh {
+  width: 23px;
+  height: 23px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-image: url("asset://gui/sprites/mprefreshbutton.png");
+  background-repeat: no-repeat;
+  background-size: 69px 23px;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-position: -23px 0;
+  }
+  &:active:not(:disabled) {
+    background-position: -46px 0;
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: wait;
+  }
+}
+
+.oa-modmgr-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid #8a6c32;
+  background: rgba(24, 19, 12, 0.96);
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 12px;
+  color: #f0dfb2;
+
+  &.is-success {
+    border-color: #6b8e4e;
+    background: rgba(16, 28, 14, 0.96);
+    color: #d7f2be;
+  }
+  &.is-error {
+    border-color: #a93b2c;
+    background: rgba(46, 12, 10, 0.96);
+    color: #ffd3ca;
+  }
+}
+
+.oa-modmgr-notice-text {
+  word-break: break-word;
+}
+
+.oa-modmgr-notice-dismiss {
+  border: 1px solid rgba(200, 168, 102, 0.4);
+  background: rgba(0, 0, 0, 0.45);
+  color: #e6c678;
+  width: 20px;
+  height: 20px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.oa-modmgr-section-hdr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.oa-modmgr-section-hdr {
+  font-family: "OA Display", "OA Serif", Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #e1b85c;
+  text-shadow: 1px 1px 1px #000;
+  margin-bottom: 8px;
+}
+
+.oa-modmgr-section-hdr-row .oa-modmgr-section-hdr {
+  margin-bottom: 0;
+}
+
+.oa-modmgr-active-summary {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 12px;
+  color: #b7a278;
+}
+
+.oa-modmgr-create-well {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .oa-modmgr-section-hdr {
+    margin-bottom: 2px;
+  }
+}
+
+.oa-modmgr-form-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  &--top {
+    display: grid;
+    grid-template-columns: 1.25fr 1.25fr 0.85fr;
+  }
+
+  &--bottom {
+    flex-wrap: nowrap;
+  }
+}
+
+.oa-modmgr-input {
+  width: 100%;
+  height: 30px;
+  background: #0d0b09;
+  border: 1px solid #6b552c;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.85);
+  color: #f4e4bd;
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 13px;
+  padding: 4px 9px;
+  outline: none;
+  user-select: text;
+
+  &::placeholder {
+    color: #827359;
+  }
+
+  &:focus {
+    border-color: #d6ae55;
+    background: #14100b;
+  }
+
+  &--desc {
+    flex: 1;
+    min-width: 140px;
+  }
+}
+
+// Authentic Arcanum hammered iron (`mplyplaquea.png`) and crimson (`mplyplaqueb.png`) raster buttons
+.oa-modmgr-btn {
+  position: relative;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #8f723a;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 158, 0.25),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.8),
+    0 2px 3px rgba(0, 0, 0, 0.72);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  color: #f3dfad;
+  font-family: "OA Serif", Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 1px 1px 2px #000;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+
+  &--iron {
+    background-color: #242220;
+    background-image: url("asset://gui/sprites/mplyplaquea.png");
+    color: #e9d9b4;
+  }
+
+  &--crimson {
+    background-color: #3d1512;
+    background-image: url("asset://gui/sprites/mplyplaqueb.png");
+    border-color: #a67c3c;
+    color: #f7dba0;
+  }
+
+  &--sm {
+    height: 25px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.22);
+    border-color: #e0b960;
+    color: #fff2cb;
+  }
+
+  &:active:not(:disabled) {
+    filter: brightness(0.92);
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.oa-modmgr-import-opt-row {
+  display: flex;
+  align-items: center;
+  padding-top: 2px;
+}
+
+// Authentic Arcanum glowing gem checkbox (`hktshon.png` / `hktshoff.png`)
+.oa-modmgr-gem-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 12px;
+  color: #cab992;
+  margin: 0;
+
+  input[type="checkbox"] {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  code {
+    color: #e7cf96;
+    font-size: 11px;
+  }
+}
+
+.oa-modmgr-gem-lamp {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border: 1px solid #8a6c34;
+  background-color: #16100b;
+  background-image: url("asset://gui/sprites/hktshoff.png");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 14px 14px;
+  image-rendering: pixelated;
+  box-shadow: inset 0 0 2px #000;
+
+  &.is-on {
+    background-image: url("asset://gui/sprites/hktshon.png");
+    border-color: #d6a950;
+    box-shadow: 0 0 6px rgba(235, 58, 42, 0.55);
+  }
+}
+
+.oa-modmgr-list-well {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 170px;
+  overflow: hidden;
+}
+
+.oa-modmgr-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+
+  &::-webkit-scrollbar {
+    width: 10px;
+  }
+  &::-webkit-scrollbar-track {
+    background: #0d0a07;
+    border-left: 1px solid #3c2f1a;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: #5b4522;
+    border: 1px solid #967638;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: #7c5e2d;
+  }
+}
+
+.oa-modmgr-empty {
+  padding: 26px 12px;
+  text-align: center;
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 13px;
+  color: #b7a581;
+  line-height: 1.45;
+
+  code {
+    color: #ecd194;
+    background: rgba(255, 224, 150, 0.08);
+    padding: 0 4px;
+  }
+}
+
+.oa-modmgr-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  background: rgba(20, 15, 10, 0.92);
+  border: 1px solid #594422;
+  box-shadow: inset 0 1px 0 rgba(255, 225, 165, 0.08);
+
+  &.is-disabled {
+    opacity: 0.62;
+    border-color: #3a2d19;
+  }
+}
+
+.oa-modmgr-order-badge {
+  min-width: 24px;
+  text-align: center;
+  font-family: "OA Display", "OA Serif", Georgia, serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #dcb662;
+}
+
+.oa-modmgr-row-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.oa-modmgr-row-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.oa-modmgr-row-name {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f3dba0;
+}
+
+.oa-modmgr-row-id {
+  font-size: 11px;
+  color: #a99268;
+  background: rgba(0, 0, 0, 0.45);
+  padding: 0 4px;
+}
+
+.oa-modmgr-row-author {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 11px;
+  color: #9e8c6a;
+}
+
+.oa-modmgr-pill {
+  font-family: "OA Sans", system-ui, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #d6c090;
+  background: #1b150e;
+  border: 1px solid #634d28;
+  padding: 1px 5px;
+
+  &.is-accent {
+    border-color: #c59b44;
+    background: #2f2210;
+    color: #f7da8c;
+  }
+}
+
+.oa-modmgr-row-desc {
+  font-family: "OA Serif", Georgia, serif;
+  font-size: 11px;
+  color: #b7a47e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oa-modmgr-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.oa-modmgr-order-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 2px;
+}
+
+// Authentic Arcanum round brass Up/Down arrow sprites (`mupbut.png` & `mdnbut.png` 114x36 => 3 x 38x36)
+.oa-modmgr-arrow-btn {
+  width: 26px;
+  height: 25px;
+  border: none;
+  padding: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-size: 78px 25px;
+  background-position: 0 0;
+  image-rendering: pixelated;
+  cursor: pointer;
+
+  &--up {
+    background-image: url("asset://gui/sprites/mupbut.png");
+  }
+  &--down {
+    background-image: url("asset://gui/sprites/mdnbut.png");
+  }
+
+  &:hover:not(:disabled) {
+    background-position: -26px 0;
+  }
+  &:active:not(:disabled) {
+    background-position: -52px 0;
+  }
+  &:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+}
+
+@media (max-width: 720px) {
+  .oa-modmgr-form-row--top {
+    grid-template-columns: 1fr;
+  }
+  .oa-modmgr-form-row--bottom {
+    flex-wrap: wrap;
+  }
+  .oa-modmgr-row {
+    flex-wrap: wrap;
+  }
+}

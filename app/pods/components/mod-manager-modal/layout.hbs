@@ -1,0 +1,272 @@
+{{#if this.isOpen}}
+  <div
+    class="oa-modmgr-backdrop"
+    data-arcanum-mod-manager="true"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="oa-modmgr-heading"
+    {{on "mousedown" this.stopPropagation}}
+    {{on "wheel" this.stopPropagation}}
+  >
+    <div class="oa-modmgr-shell">
+      <span class="oa-modmgr-corner oa-modmgr-corner--ul" aria-hidden="true"></span>
+      <span class="oa-modmgr-corner oa-modmgr-corner--ur" aria-hidden="true"></span>
+      <span class="oa-modmgr-corner oa-modmgr-corner--ll" aria-hidden="true"></span>
+      <span class="oa-modmgr-corner oa-modmgr-corner--lr" aria-hidden="true"></span>
+
+      <div class="oa-modmgr-interior">
+        {{!-- Header Title Plaque + Authentic Close / Refresh Controls --}}
+        <div class="oa-modmgr-header-row">
+          <div class="oa-modmgr-well oa-modmgr-title-well">
+            <h2 id="oa-modmgr-heading" class="oa-modmgr-title">OpenArcanum Mod Manager &amp; .oamod Publisher</h2>
+            <p class="oa-modmgr-subtitle">
+              Layered over read-only stock <code>archives/*.oamod</code> · Isolated mod saves enabled automatically
+            </p>
+          </div>
+          <div class="oa-modmgr-header-actions">
+            <button
+              type="button"
+              class="oa-modmgr-sprite-refresh"
+              title="Refresh Installed Mods"
+              aria-label="Refresh Installed Mods"
+              disabled={{this.loading}}
+              data-modmgr-refresh="true"
+              {{on "click" this.refreshMods}}
+            ></button>
+            <button
+              type="button"
+              class="oa-modmgr-sprite-close"
+              title="Close Mod Manager (Esc)"
+              aria-label="Close Mod Manager"
+              data-modmgr-close="true"
+              {{on "click" this.closeModal}}
+            ></button>
+          </div>
+        </div>
+
+        {{#if this.noticeMessage}}
+          <div class="oa-modmgr-notice {{this.noticeClass}}" role="status" aria-live="polite" data-modmgr-notice="true">
+            <span class="oa-modmgr-notice-text">{{this.noticeMessage}}</span>
+            <button type="button" class="oa-modmgr-notice-dismiss" aria-label="Dismiss notice" {{on "click" this.dismissNotice}}>✕</button>
+          </div>
+        {{/if}}
+
+        {{!-- Section 1: Create New Git-Backed Mod Project & Import .oamod --}}
+        <form class="oa-modmgr-well oa-modmgr-create-well" {{on "submit" this.createMod}}>
+          <div class="oa-modmgr-section-hdr">CREATE NEW GIT-BACKED MOD PROJECT</div>
+
+          <div class="oa-modmgr-form-row oa-modmgr-form-row--top">
+            <input
+              type="text"
+              class="oa-modmgr-input"
+              placeholder="mod-slug (e.g. tarant-reborn)"
+              aria-label="Mod Slug"
+              value={{this.modSlug}}
+              data-modmgr-slug="true"
+              {{on "input" (fn this.updateField "modSlug")}}
+            />
+            <input
+              type="text"
+              class="oa-modmgr-input"
+              placeholder="Display Name"
+              aria-label="Display Name"
+              value={{this.modName}}
+              data-modmgr-name="true"
+              {{on "input" (fn this.updateField "modName")}}
+            />
+            <input
+              type="text"
+              class="oa-modmgr-input"
+              placeholder="Author"
+              aria-label="Author"
+              value={{this.modAuthor}}
+              data-modmgr-author="true"
+              {{on "input" (fn this.updateField "modAuthor")}}
+            />
+          </div>
+
+          <div class="oa-modmgr-form-row oa-modmgr-form-row--bottom">
+            <input
+              type="text"
+              class="oa-modmgr-input oa-modmgr-input--desc"
+              placeholder="Short description..."
+              aria-label="Short Description"
+              value={{this.modDesc}}
+              data-modmgr-desc="true"
+              {{on "input" (fn this.updateField "modDesc")}}
+            />
+            <button
+              type="submit"
+              class="oa-modmgr-btn oa-modmgr-btn--iron"
+              disabled={{this.createDisabled}}
+              data-modmgr-create="true"
+            >
+              <span>{{if this.creating "Creating…" "+ Create Mod & Init Git"}}</span>
+            </button>
+            <button
+              type="button"
+              class="oa-modmgr-btn oa-modmgr-btn--crimson"
+              disabled={{this.importing}}
+              data-modmgr-import="true"
+              {{on "click" this.importOamod}}
+            >
+              <span>{{if this.importing "Importing…" "Import .oamod"}}</span>
+            </button>
+            <button
+              type="button"
+              class="oa-modmgr-btn oa-modmgr-btn--crimson"
+              data-modmgr-open-folder="true"
+              {{on "click" this.openModsFolder}}
+            >
+              <span>Open Mods Folder</span>
+            </button>
+          </div>
+
+          <div class="oa-modmgr-import-opt-row">
+            <label class="oa-modmgr-gem-check">
+              <input
+                type="checkbox"
+                checked={{this.unpackOnImport}}
+                data-modmgr-unpack="true"
+                {{on "change" this.toggleUnpackOnImport}}
+              />
+              <span class="oa-modmgr-gem-lamp {{if this.unpackOnImport 'is-on'}}" aria-hidden="true"></span>
+              <span>Unpack imported <code>.oamod</code> into an editable Git / WorldEd Studio workspace</span>
+            </label>
+          </div>
+        </form>
+
+        {{!-- Section 2: Installed Mods & Topological Load Order --}}
+        <div class="oa-modmgr-well oa-modmgr-list-well">
+          <div class="oa-modmgr-section-hdr-row">
+            <span class="oa-modmgr-section-hdr">
+              INSTALLED MODS ({{this.installedCount}}) — HIGHER LOAD ORDER OVERRIDES EARLIER
+            </span>
+            <span class="oa-modmgr-active-summary" data-modmgr-enabled-count={{this.enabledCount}}>
+              {{this.enabledCount}} active
+            </span>
+          </div>
+
+          <div class="oa-modmgr-list-scroll" data-modmgr-list="true">
+            {{#if this.modRows.length}}
+              {{#each this.modRows as |row|}}
+                <div
+                  class="oa-modmgr-row {{unless row.mod.enabled 'is-disabled'}}"
+                  data-modmgr-mod-id={{row.mod.id}}
+                >
+                  <label class="oa-modmgr-gem-check oa-modmgr-row-toggle" title={{if row.mod.enabled "Disable mod" "Enable mod"}}>
+                    <input
+                      type="checkbox"
+                      checked={{row.mod.enabled}}
+                      disabled={{row.isBusy}}
+                      data-modmgr-toggle={{row.mod.id}}
+                      {{on "change" (fn this.toggleModEnabled row.mod)}}
+                    />
+                    <span class="oa-modmgr-gem-lamp {{if row.mod.enabled 'is-on'}}" aria-hidden="true"></span>
+                  </label>
+
+                  <span class="oa-modmgr-order-badge">#{{row.orderNumber}}</span>
+
+                  <div class="oa-modmgr-row-info">
+                    <div class="oa-modmgr-row-top">
+                      <strong class="oa-modmgr-row-name">{{row.mod.name}}</strong>
+                      <code class="oa-modmgr-row-id">{{row.mod.id}}@{{row.mod.semver}}</code>
+                      {{#if row.mod.author}}
+                        <span class="oa-modmgr-row-author">by {{row.mod.author}}</span>
+                      {{/if}}
+                      <span class="oa-modmgr-pill">{{row.kindLabel}}</span>
+                      <span class="oa-modmgr-pill">{{row.scopeLabel}}</span>
+                      {{#if row.isActiveStudio}}
+                        <span class="oa-modmgr-pill is-accent">Active Studio</span>
+                      {{/if}}
+                    </div>
+                    {{#if row.mod.description}}
+                      <div class="oa-modmgr-row-desc">{{row.mod.description}}</div>
+                    {{/if}}
+                  </div>
+
+                  <div class="oa-modmgr-row-actions">
+                    <div class="oa-modmgr-order-btns">
+                      <button
+                        type="button"
+                        class="oa-modmgr-arrow-btn oa-modmgr-arrow-btn--up"
+                        title="Move earlier in load order"
+                        aria-label="Move {{row.mod.name}} up"
+                        disabled={{if row.isFirst true row.isBusy}}
+                        data-modmgr-up={{row.mod.id}}
+                        {{on "click" (fn this.moveModOrder row.index -1)}}
+                      ></button>
+                      <button
+                        type="button"
+                        class="oa-modmgr-arrow-btn oa-modmgr-arrow-btn--down"
+                        title="Move later in load order"
+                        aria-label="Move {{row.mod.name}} down"
+                        disabled={{if row.isLast true row.isBusy}}
+                        data-modmgr-down={{row.mod.id}}
+                        {{on "click" (fn this.moveModOrder row.index 1)}}
+                      ></button>
+                    </div>
+
+                    {{#if row.mod.writable}}
+                      <button
+                        type="button"
+                        class="oa-modmgr-btn oa-modmgr-btn--iron oa-modmgr-btn--sm"
+                        disabled={{row.isBusy}}
+                        data-modmgr-studio={{row.mod.id}}
+                        {{on "click" (fn this.editInStudio row.mod)}}
+                      >
+                        <span>Edit in Studio</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="oa-modmgr-btn oa-modmgr-btn--iron oa-modmgr-btn--sm"
+                        disabled={{row.isBusy}}
+                        data-modmgr-export={{row.mod.id}}
+                        {{on "click" (fn this.exportModOamod row.mod)}}
+                      >
+                        <span>Export .oamod</span>
+                      </button>
+                    {{/if}}
+
+                    {{#if row.isConfirmingDelete}}
+                      <button
+                        type="button"
+                        class="oa-modmgr-btn oa-modmgr-btn--crimson oa-modmgr-btn--sm"
+                        disabled={{row.isBusy}}
+                        data-modmgr-confirm-delete={{row.mod.id}}
+                        {{on "click" (fn this.requestDeleteMod row.mod)}}
+                      >
+                        <span>Confirm Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="oa-modmgr-btn oa-modmgr-btn--iron oa-modmgr-btn--sm"
+                        {{on "click" this.cancelDeleteMod}}
+                      >
+                        <span>Cancel</span>
+                      </button>
+                    {{else}}
+                      <button
+                        type="button"
+                        class="oa-modmgr-btn oa-modmgr-btn--crimson oa-modmgr-btn--sm"
+                        disabled={{row.isBusy}}
+                        data-modmgr-delete={{row.mod.id}}
+                        {{on "click" (fn this.requestDeleteMod row.mod)}}
+                      >
+                        <span>Delete</span>
+                      </button>
+                    {{/if}}
+                  </div>
+                </div>
+              {{/each}}
+            {{else}}
+              <div class="oa-modmgr-empty" data-modmgr-empty="true">
+                No mods installed yet. Create a new Git-backed mod project above or import an <code>.oamod</code> package!
+              </div>
+            {{/if}}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+{{/if}}

@@ -72,15 +72,18 @@ function sanitizeSlugId(rawId: string): string {
  */
 export class ModWorkspaceHost {
   readonly modsRoot: string
+  readonly bundledModsRoots: readonly string[]
   readonly profilesRoot: string
   private readonly baseManifestSupplier?: () => Promise<ModuleManifest | null>
 
   constructor(options: {
     readonly modsRoot: string
+    readonly bundledModsRoots?: readonly string[]
     readonly profilesRoot?: string
     readonly baseManifestSupplier?: () => Promise<ModuleManifest | null>
   }) {
     this.modsRoot = path.resolve(options.modsRoot)
+    this.bundledModsRoots = (options.bundledModsRoots ?? []).map(p => path.resolve(p))
     this.profilesRoot = path.resolve(options.profilesRoot ?? path.join(path.dirname(this.modsRoot), 'mod-profiles'))
     this.baseManifestSupplier = options.baseManifestSupplier
   }
@@ -253,91 +256,103 @@ export class ModWorkspaceHost {
   }
 
   async listMods(): Promise<readonly ActiveModDescriptor[]> {
-    if (!fs.existsSync(this.modsRoot)) return []
     const loadDoc = await this.readLoadOrder()
     const orderById = new Map(loadDoc.entries.map(e => [e.id, e]))
     const discovered: ActiveModDescriptor[] = []
-    const entries = await fs.promises.readdir(this.modsRoot, { withFileTypes: true })
+    const seenIds = new Set<string>()
 
-    for (const entry of entries) {
-      if (entry.isSymbolicLink() || entry.name.startsWith('.')) continue
-      const fullPath = path.join(this.modsRoot, entry.name)
-      if (entry.isDirectory()) {
-        const manifestFile = path.join(fullPath, 'module.json')
-        if (!fs.existsSync(manifestFile)) continue
-        try {
-          const manifest = parseModuleManifest(JSON.parse(await fs.promises.readFile(manifestFile, 'utf8')))
-          const saved = orderById.get(manifest.id)
-          const { hash, isMapOnly } = await this.computeDirectoryContentHash(fullPath)
-          discovered.push({
-            id: manifest.id,
-            name: manifest.name,
-            semver: manifest.semver,
-            author: manifest.author ?? '',
-            description: manifest.description ?? '',
-            tags: manifest.tags ?? [],
-            kind: 'dir',
-            sourcePath: fullPath,
-            writable: true,
-            enabled: saved ? saved.enabled : true,
-            loadOrder: saved ? saved.loadOrder : manifest.loadOrder,
-            isMapOnly: manifest.isMapOnly ?? isMapOnly,
-            contentHash: hash,
-            maps: manifest.maps,
-            entryMapId: manifest.entryMapId,
-            dependencies: manifest.dependencies,
-            conflicts: manifest.conflicts,
-          })
-        } catch {
-          /* skip malformed directory */
-        }
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.oamod')) {
-        let reader: OamodArchiveReader | null = null
-        try {
-          reader = OamodArchiveReader.openSync(fullPath)
-          if (!reader.has('module.json')) continue
-          const manifestBytes = reader.readBytesSync('module.json')
-          if (!manifestBytes) continue
-          const manifest = parseModuleManifest(JSON.parse(manifestBytes.toString('utf8')))
-          const saved = orderById.get(manifest.id)
-          const nonMapCount =
-            reader.searchPrefix('db-overrides/', { limit: 1 }).length +
-            reader.searchPrefix('Prototypes/', { limit: 1 }).length +
-            reader.searchPrefix('Gfx/', { limit: 1 }).length +
-            reader.searchPrefix('Audio/', { limit: 1 }).length +
-            reader.searchPrefix('dialogue/', { limit: 1 }).length +
-            reader.searchPrefix('scripts/', { limit: 1 }).length
-          const stat = await fs.promises.stat(fullPath)
-          const archiveBytes = await fs.promises.readFile(fullPath)
-          const hash =
-            stat.size <= 64 * 1024 * 1024
-              ? sha256Hex(archiveBytes)
-              : sha256Hex(`${entry.name}:${stat.size}:${stat.mtimeMs}`)
-          discovered.push({
-            id: manifest.id,
-            name: manifest.name,
-            semver: manifest.semver,
-            author: manifest.author ?? '',
-            description: manifest.description ?? '',
-            tags: manifest.tags ?? [],
-            kind: 'oamod',
-            sourcePath: fullPath,
-            writable: false,
-            enabled: saved ? saved.enabled : true,
-            loadOrder: saved ? saved.loadOrder : manifest.loadOrder,
-            isMapOnly: manifest.isMapOnly ?? nonMapCount === 0,
-            contentHash: hash,
-            maps: manifest.maps,
-            entryMapId: manifest.entryMapId,
-            dependencies: manifest.dependencies,
-            conflicts: manifest.conflicts,
-          })
-        } catch {
-          /* skip unreadable .oamod */
-        } finally {
-          reader?.close()
+    const scanRoot = async (rootDir: string, writableDirs: boolean): Promise<void> => {
+      if (!fs.existsSync(rootDir)) return
+      const entries = await fs.promises.readdir(rootDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.isSymbolicLink() || entry.name.startsWith('.')) continue
+        const fullPath = path.join(rootDir, entry.name)
+        if (entry.isDirectory()) {
+          const manifestFile = path.join(fullPath, 'module.json')
+          if (!fs.existsSync(manifestFile)) continue
+          try {
+            const manifest = parseModuleManifest(JSON.parse(await fs.promises.readFile(manifestFile, 'utf8')))
+            if (seenIds.has(manifest.id)) continue
+            seenIds.add(manifest.id)
+            const saved = orderById.get(manifest.id)
+            const { hash, isMapOnly } = await this.computeDirectoryContentHash(fullPath)
+            discovered.push({
+              id: manifest.id,
+              name: manifest.name,
+              semver: manifest.semver,
+              author: manifest.author ?? '',
+              description: manifest.description ?? '',
+              tags: manifest.tags ?? [],
+              kind: 'dir',
+              sourcePath: fullPath,
+              writable: writableDirs,
+              enabled: saved ? saved.enabled : true,
+              loadOrder: saved ? saved.loadOrder : manifest.loadOrder,
+              isMapOnly: manifest.isMapOnly ?? isMapOnly,
+              contentHash: hash,
+              maps: manifest.maps,
+              entryMapId: manifest.entryMapId,
+              dependencies: manifest.dependencies,
+              conflicts: manifest.conflicts,
+            })
+          } catch {
+            /* skip malformed directory */
+          }
+        } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.oamod')) {
+          let reader: OamodArchiveReader | null = null
+          try {
+            reader = OamodArchiveReader.openSync(fullPath)
+            if (!reader.has('module.json')) continue
+            const manifestBytes = reader.readBytesSync('module.json')
+            if (!manifestBytes) continue
+            const manifest = parseModuleManifest(JSON.parse(manifestBytes.toString('utf8')))
+            if (seenIds.has(manifest.id)) continue
+            seenIds.add(manifest.id)
+            const saved = orderById.get(manifest.id)
+            const nonMapCount =
+              reader.searchPrefix('db-overrides/', { limit: 1 }).length +
+              reader.searchPrefix('Prototypes/', { limit: 1 }).length +
+              reader.searchPrefix('Gfx/', { limit: 1 }).length +
+              reader.searchPrefix('Audio/', { limit: 1 }).length +
+              reader.searchPrefix('dialogue/', { limit: 1 }).length +
+              reader.searchPrefix('scripts/', { limit: 1 }).length
+            const stat = await fs.promises.stat(fullPath)
+            const archiveBytes = await fs.promises.readFile(fullPath)
+            const hash =
+              stat.size <= 64 * 1024 * 1024
+                ? sha256Hex(archiveBytes)
+                : sha256Hex(`${entry.name}:${stat.size}:${stat.mtimeMs}`)
+            discovered.push({
+              id: manifest.id,
+              name: manifest.name,
+              semver: manifest.semver,
+              author: manifest.author ?? '',
+              description: manifest.description ?? '',
+              tags: manifest.tags ?? [],
+              kind: 'oamod',
+              sourcePath: fullPath,
+              writable: false,
+              enabled: saved ? saved.enabled : true,
+              loadOrder: saved ? saved.loadOrder : manifest.loadOrder,
+              isMapOnly: manifest.isMapOnly ?? nonMapCount === 0,
+              contentHash: hash,
+              maps: manifest.maps,
+              entryMapId: manifest.entryMapId,
+              dependencies: manifest.dependencies,
+              conflicts: manifest.conflicts,
+            })
+          } catch {
+            /* skip unreadable .oamod */
+          } finally {
+            reader?.close()
+          }
         }
       }
+    }
+
+    await scanRoot(this.modsRoot, true)
+    for (const bundledRoot of this.bundledModsRoots) {
+      await scanRoot(bundledRoot, false)
     }
 
     return discovered.sort((a, b) => a.loadOrder - b.loadOrder || a.id.localeCompare(b.id))
@@ -392,6 +407,35 @@ export class ModWorkspaceHost {
     await this.writeLoadOrderAtomic({
       formatVersion: 1,
       activeStudioModId: loadDoc.activeStudioModId,
+      entries: nextEntries,
+    })
+    return this.listMods()
+  }
+
+  async deleteMod(modId: string): Promise<readonly ActiveModDescriptor[]> {
+    const mods = await this.listMods()
+    const target = mods.find(m => m.id === modId)
+    if (!target) throw new Error(`Mod "${modId}" not found`)
+    const resolvedTarget = path.resolve(target.sourcePath)
+    const rel = path.relative(this.modsRoot, resolvedTarget)
+    if (!rel || rel === '.' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+      throw new Error(`Refused to delete path outside modsRoot: ${target.sourcePath}`)
+    }
+    const stat = await fs.promises.lstat(resolvedTarget)
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refused to delete symlink inside modsRoot: ${target.sourcePath}`)
+    }
+    if (stat.isDirectory()) {
+      await fs.promises.rm(resolvedTarget, { recursive: true, force: true })
+    } else {
+      await fs.promises.rm(resolvedTarget, { force: true })
+    }
+    const loadDoc = await this.readLoadOrder()
+    const nextEntries = loadDoc.entries.filter(e => e.id !== modId)
+    const nextActive = loadDoc.activeStudioModId === modId ? null : loadDoc.activeStudioModId
+    await this.writeLoadOrderAtomic({
+      formatVersion: 1,
+      activeStudioModId: nextActive,
       entries: nextEntries,
     })
     return this.listMods()

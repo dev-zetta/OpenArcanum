@@ -186,6 +186,25 @@ const editor = Object.freeze({
       await syncDirectOverlays()
       return mod
     },
+    delete: async (modId: string) => {
+      const list = (await ipcRenderer.invoke(
+        'openarcanum:mod-workspace-delete',
+        modId,
+      )) as readonly ActiveModDescriptor[]
+      await syncDirectOverlays()
+      return list
+    },
+    pickOamodFile: () =>
+      ipcRenderer.invoke('openarcanum:mod-pick-oamod-file') as Promise<{
+        readonly canceled: boolean
+        readonly filePath: string | null
+      }>,
+    openModsFolder: () =>
+      ipcRenderer.invoke('openarcanum:mod-open-folder') as Promise<{
+        readonly ok: boolean
+        readonly path: string
+        readonly error?: string
+      }>,
   }),
   modGit: Object.freeze({
     status: (modId?: string) => ipcRenderer.invoke('openarcanum:mod-git-status', modId) as Promise<ModGitStatusReport>,

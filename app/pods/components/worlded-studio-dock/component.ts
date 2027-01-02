@@ -2167,6 +2167,24 @@ class WorldedStudioDockComponent extends Component {
   }
 
   @action
+  async browseImportOamod(): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws?.pickOamodFile) return
+    const res = await ws.pickOamodFile()
+    if (!res.canceled && res.filePath) {
+      this.set('importArchivePath', res.filePath)
+    }
+  }
+
+  @action
+  async openModsFolder(): Promise<void> {
+    const ws = this.bridge?.modWorkspaces
+    if (!ws?.openModsFolder) return
+    const res = await ws.openModsFolder()
+    this.set('dockNotice', res.ok ? `Opened mods folder: ${res.path}` : `Open folder failed: ${res.error ?? 'unknown'}`)
+  }
+
+  @action
   async importModOamod(): Promise<void> {
     const ws = this.bridge?.modWorkspaces
     if (!ws?.importPackage || !this.importArchivePath.trim()) return

@@ -413,7 +413,12 @@ export class EditorFileHost {
   private getDescriptionTable(): Promise<ReadonlyMap<string, string>> {
     if (this.descriptionCachePromise) return this.descriptionCachePromise
     this.descriptionCachePromise = (async () => {
-      const map = new Map<string, string>()
+      const map = new Map<string, string>([
+        ['15220', 'Reaper Arachnid Mk.II'],
+        ['15221', 'Dreadnought Automaton Mk.II'],
+        ['28490', 'Reaper Arachnid Mk.II'],
+        ['28491', 'Dreadnought Automaton Mk.II'],
+      ])
       try {
         const raw = await this.readJson<Record<string, unknown>>('rules/Description.json')
         if (raw && typeof raw === 'object') {
@@ -581,6 +586,12 @@ export class EditorFileHost {
             const visClasses = (doc.Visual as { classes?: Record<string, unknown> } | undefined)?.classes
             const curClass = (visClasses?.current ?? visClasses?.normal) as
               | {
+                  type?: string
+                  name?: string
+                  armor?: string
+                  shield?: string
+                  weapon?: string
+                  animation?: string
                   resourcePath?: string
                   race?: string
                   gender?: string
@@ -592,11 +603,35 @@ export class EditorFileHost {
             } else if (subType === 'Npc') {
               const stats = (doc.Critter as { stats?: { race?: string; gender?: string; level?: number } } | undefined)
                 ?.stats
-              const race = curClass?.race ?? stats?.race
-              const gender = curClass?.gender ?? stats?.gender
-              thumbnailUrl = resolveCritterFallbackThumbnail(race, gender)
-              if (race) {
-                subtitle = `${race}${gender ? ` ${gender}` : ''}${stats?.level ? ` · Lv${stats.level}` : ''} · #${base}`
+              const monsterName =
+                curClass?.type === 'Monster' &&
+                typeof curClass.name === 'string' &&
+                /^[A-Za-z0-9_-]+$/.test(curClass.name)
+                  ? curClass.name
+                  : null
+              if (monsterName) {
+                const mArm = typeof curClass?.armor === 'string' && /^[A-Za-z0-9_-]+$/.test(curClass.armor) ? curClass.armor : 'Underwear'
+                const mShd = typeof curClass?.shield === 'string' && /^[A-Za-z0-9_-]+$/.test(curClass.shield) ? curClass.shield : 'None'
+                const mWep = typeof curClass?.weapon === 'string' && /^[A-Za-z0-9_-]+$/.test(curClass.weapon) ? curClass.weapon : 'Unarmed'
+                resourcePath = `Monster/${monsterName}/${mArm}/${mShd}/${mWep}/Stand`
+                if (/Mk2$/i.test(monsterName)) {
+                  thumbnailUrl = `asset://Gfx/2D/Monster/${monsterName}/${mArm}/${mShd}/${mWep}/Stand/0/SouthEast/Sprite.png`
+                  subtitle = `Mechanical Construct${stats?.level ? ` · Lv${stats.level}` : ''} · #${base}`
+                } else {
+                  const race = curClass?.race ?? stats?.race
+                  const gender = curClass?.gender ?? stats?.gender
+                  thumbnailUrl = resolveCritterFallbackThumbnail(race, gender)
+                  if (race) {
+                    subtitle = `${race}${gender ? ` ${gender}` : ''}${stats?.level ? ` · Lv${stats.level}` : ''} · #${base}`
+                  }
+                }
+              } else {
+                const race = curClass?.race ?? stats?.race
+                const gender = curClass?.gender ?? stats?.gender
+                thumbnailUrl = resolveCritterFallbackThumbnail(race, gender)
+                if (race) {
+                  subtitle = `${race}${gender ? ` ${gender}` : ''}${stats?.level ? ` · Lv${stats.level}` : ''} · #${base}`
+                }
               }
             }
           }

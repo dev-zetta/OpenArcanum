@@ -116,6 +116,9 @@ export interface EditorDesktopBridgeLike {
       outPath?: string,
     ): Promise<{ outPath: string; entryCount: number; byteLength: number }>
     importPackage?(archivePath: string, unpackToWorkspace?: boolean): Promise<ActiveModDescriptor>
+    delete?(modId: string): Promise<readonly ActiveModDescriptor[]>
+    pickOamodFile?(): Promise<{ readonly canceled: boolean; readonly filePath: string | null }>
+    openModsFolder?(): Promise<{ readonly ok: boolean; readonly path: string; readonly error?: string }>
   }
   modGit?: {
     status(modId?: string): Promise<unknown>

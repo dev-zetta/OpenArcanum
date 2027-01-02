@@ -136,6 +136,14 @@ test('ModGitHost tracks commits, branches, tags, semantic RPG diffs, file restor
       () => pkgHost.importModPackage(badArchive, cleanImportRoot, { unpackToWorkspace: true, scratchRoot }),
       /forbidden executable/i,
     )
+
+    // Delete mod workspace cleanly and verify load-order + filesystem cleanup
+    const afterDelete = await wsHost.deleteMod(mod.id)
+    assert.equal(afterDelete.length, 0)
+    assert.equal(fs.existsSync(mod.sourcePath), false)
+    const loadDocAfterDelete = await wsHost.readLoadOrder()
+    assert.equal(loadDocAfterDelete.activeStudioModId, null)
+    assert.equal(loadDocAfterDelete.entries.length, 0)
   } finally {
     fs.rmSync(sandbox, { recursive: true, force: true })
   }

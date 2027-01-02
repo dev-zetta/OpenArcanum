@@ -14,6 +14,7 @@ import {
   protocol,
   screen,
   session,
+  shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type WebContents,
@@ -1080,6 +1081,7 @@ function getModWorkspaceHost(): ModWorkspaceHost {
     const userRoot = app.getPath('userData')
     modWorkspaceHost = new ModWorkspaceHost({
       modsRoot: path.join(userRoot, 'mods'),
+      bundledModsRoots: [path.join(projectRoot, 'mods')],
       profilesRoot: path.join(userRoot, 'mod-profiles'),
       baseManifestSupplier: async () => {
         const baseFile = path.join(config.dataPath, 'module.json')
@@ -1265,6 +1267,35 @@ ipcMain.handle('openarcanum:mod-package-import', async (event, archivePath: unkn
   }
   await syncMainModStack(false)
   return imported
+})
+ipcMain.handle('openarcanum:mod-workspace-delete', async (event, modId: unknown) => {
+  authorizeLocalServer(event)
+  if (typeof modId !== 'string' || !modId.trim()) throw new Error('modId is required')
+  const list = await getModWorkspaceHost().deleteMod(modId.trim())
+  await syncMainModStack(false)
+  return list
+})
+ipcMain.handle('openarcanum:mod-pick-oamod-file', async event => {
+  authorizeLocalServer(event)
+  const ws = getModWorkspaceHost()
+  await fs.promises.mkdir(ws.modsRoot, { recursive: true })
+  const result = await dialog.showOpenDialog(mainWindow!, {
+    title: 'Select OpenArcanum Mod Archive (.oamod)',
+    defaultPath: ws.modsRoot,
+    properties: ['openFile'],
+    filters: [{ name: 'OpenArcanum Mod Archive (.oamod)', extensions: ['oamod'] }],
+  })
+  return {
+    canceled: result.canceled || !result.filePaths[0],
+    filePath: result.canceled ? null : (result.filePaths[0] ?? null),
+  }
+})
+ipcMain.handle('openarcanum:mod-open-folder', async event => {
+  authorizeLocalServer(event)
+  const ws = getModWorkspaceHost()
+  await fs.promises.mkdir(ws.modsRoot, { recursive: true })
+  const err = await shell.openPath(ws.modsRoot)
+  return { ok: err === '', path: ws.modsRoot, ...(err ? { error: err } : {}) }
 })
 ipcMain.handle('openarcanum:mod-git-status', async (event, modId?: unknown) => {
   authorizeLocalServer(event)
@@ -1983,6 +2014,7 @@ app
     if (!fs.existsSync(path.join(uiRoot, uiTest ? 'tests/index.html' : 'index.html'))) {
       throw new Error('Built Ember UI is missing. Run npm run build before launching Electron.')
     }
+    await syncMainModStack(false).catch(() => {})
     protocol.handle('serve', request => {
       let isWebArchive = false
       try {

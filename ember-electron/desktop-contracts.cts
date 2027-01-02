@@ -165,6 +165,9 @@ export interface DesktopEditorBridge {
     readonly reorder: (orderedIds: readonly string[]) => Promise<readonly ActiveModDescriptor[]>
     readonly exportPackage: (modId: string, outPath?: string) => Promise<ExportModPackageResult>
     readonly importPackage: (archivePath: string, unpackToWorkspace?: boolean) => Promise<ActiveModDescriptor>
+    readonly delete?: (modId: string) => Promise<readonly ActiveModDescriptor[]>
+    readonly pickOamodFile?: () => Promise<{ readonly canceled: boolean; readonly filePath: string | null }>
+    readonly openModsFolder?: () => Promise<{ readonly ok: boolean; readonly path: string; readonly error?: string }>
   }
   readonly modGit: {
     readonly status: (modId?: string) => Promise<ModGitStatusReport>
