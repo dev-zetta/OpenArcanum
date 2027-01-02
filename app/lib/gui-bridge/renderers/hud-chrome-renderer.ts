@@ -1440,6 +1440,7 @@ export function syncTopBar(b: AuthoritativeGuiBridge,
           } else if (fid && fid.startsWith('recruited:') && (cmd === 'follow' || cmd === 'wait' || cmd === 'back-off')) {
             const rName = fid.slice('recruited:'.length)
             b.recruitedFollowerOrders.set(rName, cmd)
+            if (cmd === 'wait' || cmd === 'back-off') b.cancelFollowerTween(rName)
             b.pushLog(
               cmd === 'back-off'
                 ? `Ordered ${rName} to back off (non-aggressive support).`

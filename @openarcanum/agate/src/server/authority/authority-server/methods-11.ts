@@ -1,5 +1,5 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
-import { computeAuthoritativePlayerStepMs } from './methods-7'
+import { computeAuthoritativePlayerStepMs, refundSupersededTurnBasedMove } from './methods-7'
 import { getOrCreateSocketBetaEncoder, isWireTransportSocket } from '../../../shared/network/SnapshotDeltaCodec'
 import { filterGameplaySnapshotByAoi } from '../SpatialInterestFilter'
 import {
@@ -1634,6 +1634,23 @@ export async function _m__p_executeBetaCommand(_self: AuthorityServer,
   if (!outcome.ok) return _self.reject(id, outcome.code, outcome.message)
   if (type === 'set-run-mode' && actorId === ACTOR_ID && outcome.result && typeof outcome.result === 'object') {
     _self.betaRunMode = Boolean((outcome.result as { running?: unknown }).running)
+  }
+  if (
+    actorId === ACTOR_ID &&
+    !_self.options.pcMotion &&
+    _self.movement &&
+    !_self.paused &&
+    !_self.stopped &&
+    (type === 'npc-attack' ||
+      type === 'ranged-attack' ||
+      type === 'pvp-attack' ||
+      type === 'perform-backstab' ||
+      type === 'bash-object' ||
+      type === 'rest' ||
+      type === 'trade-propose')
+  ) {
+    refundSupersededTurnBasedMove(_self, _self.movement)
+    _self.movement = null
   }
   if (
     actorId === ACTOR_ID &&

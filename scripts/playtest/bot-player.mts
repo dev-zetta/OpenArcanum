@@ -378,7 +378,60 @@ async function runBot(): Promise<void> {
       }
     })
 
-    // Goal 4b: Live Close-Range Combat Kill, Verbatim Critter XP, and Corpse Loot Check
+    // Goal 4b: Verify immediate mid-walk movement interruption & route retargeting (client + server)
+    await recordStep('mid-walk-retarget-interruption', 'interrupt-and-retarget-walk', async () => {
+      const stOrigin = await fetchStatus()
+      const origin = stOrigin.rendererState?.hero?.tile
+      if (!origin) {
+        return { ok: false, detail: 'Hero tile missing before mid-walk retarget check' }
+      }
+      // Start walking 7 tiles North-East back along the open Crash Site path, then interrupt mid-stride toward the West clearing
+      const cancelledGoal: readonly [number, number] = [origin[0] + 5, origin[1] - 5]
+      const retargetGoal: readonly [number, number] = [origin[0], origin[1] - 4]
+      const firstDispatch = (await callPlaytestApi(
+        'POST',
+        '/walk',
+        { x: cancelledGoal[0], y: cancelledGoal[1], noWait: true },
+        sessionFile,
+      )) as { walkResult?: { ok?: boolean; error?: string | null } } | null
+      if (!firstDispatch?.walkResult?.ok) {
+        return {
+          ok: false,
+          detail: `Initial walk dispatch failed: ${firstDispatch?.walkResult?.error ?? 'unknown'}`,
+        }
+      }
+      let midTile: readonly [number, number] = origin
+      const midDeadline = Date.now() + 2400
+      while (Date.now() < midDeadline) {
+        await sleep(90)
+        const stMid = await fetchStatus()
+        const cur = stMid.rendererState?.hero?.tile
+        if (cur && tileDistance(cur, origin) >= 0.9) {
+          midTile = cur
+          break
+        }
+      }
+      await captureShot('04b-mid-walk-before-retarget.png')
+      const retargetRes = (await callPlaytestApi(
+        'POST',
+        '/walk',
+        { x: retargetGoal[0], y: retargetGoal[1], timeoutMs: 12000 },
+        sessionFile,
+      )) as { walkResult?: { ok?: boolean; endTile?: readonly [number, number]; error?: string | null } } | null
+      const stSettled = await fetchStatus()
+      const finalTile = stSettled.rendererState?.hero?.tile ?? retargetRes?.walkResult?.endTile ?? origin
+      const distToRetarget = tileDistance(finalTile, retargetGoal)
+      const distToCancelled = tileDistance(finalTile, cancelledGoal)
+      tilesWalked += Math.round(tileDistance(origin, midTile) + tileDistance(midTile, finalTile))
+      const shot = await captureShot('04c-mid-walk-retargeted.png')
+      return {
+        ok: Boolean(retargetRes?.walkResult?.ok) && distToRetarget <= 2.0 && distToCancelled >= 3.0,
+        detail: `Interrupted [${origin.join(',')}] -> [${cancelledGoal.join(',')}] mid-stride at [${midTile.join(',')}] and redirected immediately to [${finalTile.join(',')}] (target [${retargetGoal.join(',')}], err=${retargetRes?.walkResult?.error ?? 'none'})`,
+        screenshot: shot,
+      }
+    })
+
+    // Goal 4c: Live Close-Range Combat Kill, Verbatim Critter XP, and Corpse Loot Check
     await recordStep('combat-readiness', 'combat-approach-kill-and-loot', async () => {
       const stBefore = await fetchStatus()
       const xpBefore = stBefore.rendererState?.hero?.xp ?? 0
@@ -410,24 +463,34 @@ async function runBot(): Promise<void> {
       const invBefore = stBefore.rendererState?.inventory ?? []
       const startWeapon = invBefore.find(i => i.type === 'Weapon' || /dagger|sword|axe|club|staff|rapier|hammer/i.test(i.label))
       if (startWeapon) {
-        await callPlaytestApi('POST', '/item', { item: startWeapon.label }, sessionFile).catch(() => {})
+        await callPlaytestApi('POST', '/item', { itemId: startWeapon.id }, sessionFile).catch(() => {})
         await sleep(100)
       }
-      // Walk into close melee range first, then engage in Turn-Based combat so nearby pack mobs cannot free-swing during looting
-      if (hostile.tile && hostile.distance > 2.2) {
-        await callPlaytestApi('POST', '/walk', { x: hostile.tile[0] - 1, y: hostile.tile[1] }, sessionFile)
-        await sleep(350)
-      }
-      await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
-      await sleep(80)
       let killed = false
       let strikes = 0
-      await callPlaytestApi('POST', '/fate', { power: 'Guaranteed Critical Hit' }, sessionFile).catch(() => {})
-      for (let i = 0; i < 8; i++) {
+      await callPlaytestApi('POST', '/fate', { power: 'critical-hit' }, sessionFile).catch(() => {})
+      // Opening approach + strike in real-time closes distance onto the nearest walkable adjacent tile without burning Turn-Based AP
+      const openingAtk = (await callPlaytestApi(
+        'POST',
+        '/attack',
+        { targetId: hostile.id, forceCritical: 'hit' },
+        sessionFile,
+      )) as {
+        attackResult?: { ok?: boolean; killed?: boolean; code?: string }
+      } | null
+      strikes += 1
+      if (openingAtk?.attackResult?.killed) {
+        killed = true
+      }
+      if (!killed) {
+        await callPlaytestApi('POST', '/attack', { combatMode: 'turn-based' }, sessionFile)
+        await sleep(80)
+      }
+      for (let i = 1; !killed && i < 8; i++) {
         const atk = (await callPlaytestApi(
           'POST',
           '/attack',
-          { targetId: hostile.id, ...(i === 0 ? { forceCritical: 'hit' } : {}) },
+          { targetId: hostile.id },
           sessionFile,
         )) as {
           attackResult?: { ok?: boolean; killed?: boolean; code?: string }
@@ -444,13 +507,14 @@ async function runBot(): Promise<void> {
           break
         }
         if ((checkSt.rendererState?.hero?.hp?.[0] ?? 20) <= 10) {
-          await callPlaytestApi('POST', '/fate', { power: 'Heal Yourself' }, sessionFile).catch(() => {})
+          await callPlaytestApi('POST', '/fate', { power: 'heal' }, sessionFile).catch(() => {})
         }
-        if (curHostile.tile && curHostile.distance > 2.2) {
-          await callPlaytestApi('POST', '/walk', { x: curHostile.tile[0] - 1, y: curHostile.tile[1] }, sessionFile).catch(() => {})
+        if (atk?.attackResult?.code === 'INSUFFICIENT_AP' || atk?.attackResult?.code === 'INSUFFICIENT_AP_AFTER_MOVE') {
+          await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile).catch(() => {})
+          await sleep(120)
+        } else {
+          await sleep(90)
         }
-        await callPlaytestApi('POST', '/attack', { endTurn: true }, sessionFile).catch(() => {})
-        await sleep(120)
       }
       let lootedCorpse = false
       if (killed) {

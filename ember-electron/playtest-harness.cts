@@ -671,12 +671,14 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
           return
         }
         const timeoutMs = typeof body.timeoutMs === 'number' ? Math.max(500, Math.min(45000, body.timeoutMs)) : 25000
+        const noWait = body.noWait === true
         const { contents } = requireContents()
         const walkResult = await contents.executeJavaScript(`(async () => {
           const c = globalThis.AGate?._engine?.client;
           const bridge = globalThis.__oaGuiBridge;
           if (!c || !c.player) return { ok: false, error: 'Game client not active' };
           if (bridge?.activeWindow && bridge.activeWindow !== 'none') bridge.closeAllModalWindows();
+          bridge?.interruptPlayerActions?.();
           const readTile = () => {
             if (c?.player?.base?.location) {
               return [Math.round(c.player.base.location.x), Math.round(c.player.base.location.y)];
@@ -691,6 +693,12 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
             const movePromise = typeof c.retargetAuthoritativePlayerMove === 'function'
               ? c.retargetAuthoritativePlayerMove([${Math.trunc(tx)}, ${Math.trunc(ty)}])
               : c.movePlayerTo([${Math.trunc(tx)}, ${Math.trunc(ty)}]);
+            if (${noWait ? 'true' : 'false'}) {
+              movePromise.catch(() => {});
+              await new Promise(resolve => setTimeout(resolve, 60));
+              const midTile = readTile();
+              return { ok: true, dispatched: true, startTile, requestedTile: [${Math.trunc(tx)}, ${Math.trunc(ty)}], endTile: midTile, error: null };
+            }
             await Promise.race([
               movePromise,
               new Promise(resolve => setTimeout(resolve, ${timeoutMs})),
@@ -1693,9 +1701,14 @@ export async function startPlaytestHarness(options: PlaytestHarnessOptions): Pro
 
       if (route === 'POST /item') {
         const body = await readJsonBody(req)
-        const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : ''
+        const itemId =
+          typeof body.itemId === 'string' && body.itemId.trim()
+            ? body.itemId.trim()
+            : typeof body.item === 'string' && body.item.trim()
+              ? body.item.trim()
+              : ''
         if (!itemId) {
-          sendJson(res, 400, { ok: false, error: 'Expected itemId string' })
+          sendJson(res, 400, { ok: false, error: 'Expected itemId or item string' })
           return
         }
         const { contents } = requireContents()

@@ -646,19 +646,22 @@ export async function pickLockWorldTarget(b: AuthoritativeGuiBridge, targetQuery
     location?: { x?: number; y?: number }
     flags?: { add?: (f: string) => void }
   }
+  const actionEpoch = b.interruptPlayerActions()
   const tx = Math.round(base.location?.x ?? pLoc[0])
   const ty = Math.round(base.location?.y ?? pLoc[1])
-  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-    for (const [dx, dy] of [
-      [0, 1],
-      [1, 0],
-      [0, -1],
-      [-1, 0],
-    ] as const) {
-      try {
-        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
-        break
-      } catch {}
+  if (Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    const reached = await b.approachWorldTile(
+      [
+        [tx, ty + 1],
+        [tx + 1, ty],
+        [tx, ty - 1],
+        [tx - 1, ty],
+      ],
+      5000,
+      actionEpoch,
+    )
+    if (!reached || b.playerActionEpoch !== actionEpoch) {
+      return { ok: false, targetId: sourceId, name: disp, unlocked: false, jammed: false, error: 'Action interrupted' }
     }
   }
   if (b.jammedWorldLockIds.has(sourceId)) {
@@ -859,19 +862,22 @@ export async function pickPocketWorldNpc(b: AuthoritativeGuiBridge, targetQuery?
   const sourceId = String(npcEnt.sourcePath ?? npcEnt.id ?? '')
   const npcName = b.resolveEntityDisplayName(npcEnt)
   const base = npcEnt.base as { location?: { x?: number; y?: number } }
+  const actionEpoch = b.interruptPlayerActions()
   const tx = Math.round(base.location?.x ?? pLoc[0])
   const ty = Math.round(base.location?.y ?? pLoc[1])
-  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-    for (const [dx, dy] of [
-      [0, 1],
-      [1, 0],
-      [0, -1],
-      [-1, 0],
-    ] as const) {
-      try {
-        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
-        break
-      } catch {}
+  if (Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    const reached = await b.approachWorldTile(
+      [
+        [tx, ty + 1],
+        [tx + 1, ty],
+        [tx, ty - 1],
+        [tx - 1, ty],
+      ],
+      5000,
+      actionEpoch,
+    )
+    if (!reached || b.playerActionEpoch !== actionEpoch) {
+      return { ok: false, targetId: sourceId, npcName, caught: false, error: 'Action interrupted' }
     }
   }
   const ppTraining = b.getEffectiveSkillState('pick-pocket').training
@@ -1209,19 +1215,22 @@ export async function spotAndDisarmWorldTraps(b: AuthoritativeGuiBridge,
   const target = candidates[0]
   if (!target) return { ok: false, action: 'disarm', spotted: [], error: 'No trapped object nearby to disarm' }
   const base = target.rec.base as { location?: { x?: number; y?: number } }
+  const actionEpoch = b.interruptPlayerActions()
   const tx = Math.round(base.location?.x ?? pLoc[0])
   const ty = Math.round(base.location?.y ?? pLoc[1])
-  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
-    for (const [dx, dy] of [
-      [0, 1],
-      [1, 0],
-      [0, -1],
-      [-1, 0],
-    ] as const) {
-      try {
-        await Promise.race([clientAny.movePlayerTo([tx + dx, ty + dy]), new Promise(r => setTimeout(r, 5000))])
-        break
-      } catch {}
+  if (Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+    const reached = await b.approachWorldTile(
+      [
+        [tx, ty + 1],
+        [tx + 1, ty],
+        [tx, ty - 1],
+        [tx - 1, ty],
+      ],
+      5000,
+      actionEpoch,
+    )
+    if (!reached || b.playerActionEpoch !== actionEpoch) {
+      return { ok: false, action: 'disarm', spotted: [], error: 'Action interrupted' }
     }
   }
   if (!b.spottedWorldTrapIds.has(target.id)) {
@@ -1922,6 +1931,10 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
   }
   const calledZone: CalledShotZoneKind = options?.calledShot ?? b.controller.viewModel.calledShot
   const curMode = b.controller.viewModel.combatMode
+  const attackEpoch = options?.fromAutoAttack ? b.playerActionEpoch : b.interruptPlayerActions({ keepAutoAttack: true })
+  if (!options?.fromAutoAttack && curMode === 'realtime') {
+    startRealtimeAutoAttack(b, sourceId)
+  }
   if (curMode !== 'realtime' && !b.controller.viewModel.snapshot?.combat.active) {
     const fVis = (found.visual as { classes?: { current?: Record<string, unknown> } } | undefined)?.classes?.current
     const targetSpeed = resolveNpcEntityLocomotionMetrics(found, fVis, fVis?.sprite, true, {
@@ -1932,6 +1945,9 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       enemyIds: [sourceId],
       enemySpeeds: { [sourceId]: targetSpeed },
     })
+    if (b.playerActionEpoch !== attackEpoch) {
+      return { ok: false, code: 'ACTION_INTERRUPTED', targetId: sourceId, name: displayName, error: 'Attack interrupted' }
+    }
     if (!b.inCombatMusicActive) {
       b.inCombatMusicActive = true
       b.syncAreaSoundScheme({ inCombat: true })
@@ -1958,16 +1974,17 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
 
   const distToTarget = Math.hypot(tx - pStart[0], ty - pStart[1])
   if (rangedKind) {
-    if (clientAny.movePlayerTo && distToTarget > weaponProfile.maxRangeTiles) {
+    if (distToTarget > weaponProfile.maxRangeTiles) {
       const targetDist = Math.max(4, weaponProfile.maxRangeTiles - 3)
       const ratio = (distToTarget - targetDist) / distToTarget
       const stepX = Math.round(pStart[0] + (tx - pStart[0]) * ratio)
       const stepY = Math.round(pStart[1] + (ty - pStart[1]) * ratio)
-      try {
-        await Promise.race([clientAny.movePlayerTo([stepX, stepY]), new Promise(r => setTimeout(r, 6000))])
-      } catch {}
+      const reached = await b.approachWorldTile([[stepX, stepY]], 6000, attackEpoch)
+      if (!reached || b.playerActionEpoch !== attackEpoch) {
+        return { ok: false, code: 'ACTION_INTERRUPTED', targetId: sourceId, name: displayName, error: 'Attack interrupted' }
+      }
     }
-  } else if (clientAny.movePlayerTo && distToTarget > weaponProfile.maxRangeTiles) {
+  } else if (distToTarget > weaponProfile.maxRangeTiles) {
     const offsets: readonly (readonly [number, number])[] = [
       [0, -1],
       [-1, 0],
@@ -1978,18 +1995,18 @@ export async function attackWorldEntity(b: AuthoritativeGuiBridge,
       [-1, 1],
       [1, 1],
     ]
-    for (const [dx, dy] of offsets) {
-      try {
-        await Promise.race([
-          clientAny.movePlayerTo([tx + dx, ty + dy]),
-          new Promise(resolve => setTimeout(resolve, 7500)),
-        ])
-        break
-      } catch {
-        // Try next adjacent melee tile
-      }
+    const reached = await b.approachWorldTile(
+      offsets.map(([dx, dy]) => [tx + dx, ty + dy] as const),
+      7500,
+      attackEpoch,
+    )
+    if (!reached || b.playerActionEpoch !== attackEpoch) {
+      return { ok: false, code: 'ACTION_INTERRUPTED', targetId: sourceId, name: displayName, error: 'Attack interrupted' }
     }
-    await new Promise(resolve => setTimeout(resolve, 150))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    if (b.playerActionEpoch !== attackEpoch) {
+      return { ok: false, code: 'ACTION_INTERRUPTED', targetId: sourceId, name: displayName, error: 'Attack interrupted' }
+    }
   }
   b.syncFollowerPositions()
 

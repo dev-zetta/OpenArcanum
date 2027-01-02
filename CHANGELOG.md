@@ -12,6 +12,29 @@ converter's unmerged GlobalConverter history is included. Asset-database entries
 document historical work whose retail-derived payloads are excluded from this
 source publication. See [HISTORY](docs/HISTORY.md) for provenance and filtering.
 
+## 2027-01-02
+
+- Enabled immediate mid-stride movement and action interruption across both the
+  authoritative multiplayer server and client renderer. Clicking a new ground
+  tile, door, container, ground item, conversation target, or combat target now
+  immediately supersedes active movement and cancels uncommitted pre-impact
+  melee windups instead of rejecting with `BUSY`, while refunding unwalked
+  Turn-Based AP/Fatigue steps, smoothly blending 180-degree direction reversals,
+  and immediately halting NPC/follower pursuit tweens on hit, death, stun,
+  dialogue, or `"wait"` / `"back-off"` orders. Verified across isolated unit
+  suites, 6-bot `good-wifi` UDP co-op swarm runs, and recorded WebGPU Electron
+  bot playtests.
+
+- Reorganized repository layout by removing unused vendored bundles, moving
+  specialized TypeScript configs into `config/tsconfig/`, moving 123
+  `ORIGINAL_*` reverse-engineering specs into `docs/re/`, and grouping flat
+  tooling and desktop verification files into `scripts/{build,import,launch,package,verify}/`
+  and `ember-electron/{tests,smoke}/`.
+
+- Ported the restored 2000–2002 `arcanum.sierra.com` static archive into
+  `data/arcanum1/` with a localized steampunk `WebArchiveModal` main-menu
+  Easter egg and animated creature GIFs.
+
 ## 2026-11-19
 
 - Enabled native decay for the original starting clothing after a corpse drop.

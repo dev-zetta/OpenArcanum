@@ -205,8 +205,14 @@ import {
   drainRunningFatigue as drainRunningFatigueImpl,
   attackWorldEntity as attackWorldEntityImpl,
 } from './gui-bridge/actions/combat-thievery-controller'
-import { isWorldNpcCurrentlyHostile } from './gui-bridge/actions/live-combat-loop'
 import {
+  cancelAllEntityStepTweens,
+  cancelEntityStepTween,
+  isWorldNpcCurrentlyHostile,
+  stopRealtimeAutoAttack,
+} from './gui-bridge/actions/live-combat-loop'
+import {
+  cancelActiveJourneyRaf,
   clearWorldMapWaypoints as clearWorldMapWaypointsImpl,
   dropPartyAtWorldCoords as dropPartyAtWorldCoordsImpl,
   plotWorldMapWaypoint as plotWorldMapWaypointImpl,
@@ -580,6 +586,7 @@ export class AuthoritativeGuiBridge {
     storyStates: Record<string, string>
   } = { quests: {}, rumors: {}, reputations: {}, storyStates: {} }
   retailRulesLoaded = false
+  playerActionEpoch = 0
   archiveSchematics: LoadedArchiveSchematics | null = null
   readonly betaActions = new BetaRpcActions({
     dispatchGameplay: (type, payload) => this.dispatchGameplay(type, payload),
@@ -1640,6 +1647,75 @@ export class AuthoritativeGuiBridge {
     return transitionToSubMapImpl(this, targetMapId, tileX, tileY, label)
   }
 
+  interruptPlayerActions(options?: { readonly keepAutoAttack?: boolean }): number {
+    this.playerActionEpoch += 1
+    if (!options?.keepAutoAttack) {
+      stopRealtimeAutoAttack(this)
+    }
+    cancelActiveJourneyRaf(this)
+    return this.playerActionEpoch
+  }
+
+  async approachWorldTile(
+    candidateTiles: readonly (readonly [number, number])[],
+    timeoutMs = 6000,
+    expectedEpoch = this.playerActionEpoch,
+  ): Promise<boolean> {
+    if (this.disposed || this.playerActionEpoch !== expectedEpoch) return false
+    const clientAny = this.client as unknown as {
+      player?: { base?: { location?: { x: number; y: number } } }
+      map?: { isTileBlocked?: (x: number, y: number) => boolean }
+      retargetAuthoritativePlayerMove?: (dest: [number, number]) => Promise<unknown>
+      movePlayerTo?: (dest: [number, number]) => Promise<unknown>
+    }
+    const moveFn =
+      typeof clientAny.retargetAuthoritativePlayerMove === 'function'
+        ? (dest: [number, number]) => clientAny.retargetAuthoritativePlayerMove!(dest)
+        : typeof clientAny.movePlayerTo === 'function'
+          ? (dest: [number, number]) => clientAny.movePlayerTo!(dest)
+          : null
+    if (!moveFn) return true
+    const [hx, hy] = getHeroTile(this)
+    const isBlocked = clientAny.map?.isTileBlocked
+    const orderedCandidates = [...candidateTiles].sort((a, b) => {
+      const aBlocked = typeof isBlocked === 'function' && isBlocked.call(clientAny.map, a[0], a[1]) ? 1 : 0
+      const bBlocked = typeof isBlocked === 'function' && isBlocked.call(clientAny.map, b[0], b[1]) ? 1 : 0
+      if (aBlocked !== bBlocked) return aBlocked - bBlocked
+      return Math.hypot(a[0] - hx, a[1] - hy) - Math.hypot(b[0] - hx, b[1] - hy)
+    })
+    for (const [tx, ty] of orderedCandidates) {
+      if (this.disposed || this.playerActionEpoch !== expectedEpoch) return false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          moveFn([tx, ty]),
+          new Promise<void>(resolve => {
+            timer = setTimeout(resolve, timeoutMs)
+          }),
+        ])
+        if (this.disposed || this.playerActionEpoch !== expectedEpoch) return false
+        const [endX, endY] = getHeroTile(this)
+        if (Math.hypot(endX - tx, endY - ty) <= 1.6) {
+          return true
+        }
+      } catch {
+        if (this.disposed || this.playerActionEpoch !== expectedEpoch) return false
+      } finally {
+        if (timer !== undefined) clearTimeout(timer)
+      }
+    }
+    return false
+  }
+
+  cancelFollowerTween(followerName: string): void {
+    const ent = this.recruitedFollowerEntities.get(followerName)
+    if (ent) cancelEntityStepTween(ent)
+  }
+
+  cancelAllCombatTweens(): void {
+    cancelAllEntityStepTweens()
+  }
+
   async interactWithWorldEntity(query: string) {
     return interactWithWorldEntityImpl(this, query)
   }
@@ -1650,6 +1726,10 @@ export class AuthoritativeGuiBridge {
     if (!data || data.scriptOff === true) return
     const baseType = (data.base as { type?: unknown } | undefined)?.type
     const t = typeof baseType === 'string' ? baseType : typeof data.type === 'string' ? data.type : ''
+    if (t === 'Tile' || t === 'Facade') {
+      this.interruptPlayerActions()
+      return
+    }
     const subTrans = this.lookupSubMapTransition(data)
     const sourcePath =
       typeof data.sourcePath === 'string' && data.sourcePath
@@ -1663,8 +1743,6 @@ export class AuthoritativeGuiBridge {
       t === 'Scenery' && hasEntityUseOrTransferScriptBinding(this, data as Record<string, unknown>, sourcePath)
     if (
       !t ||
-      t === 'Tile' ||
-      t === 'Facade' ||
       (t === 'Scenery' && !subTrans && !isAltarScenery && !hasSceneryUseScript) ||
       t === 'Wall'
     )
@@ -1686,10 +1764,12 @@ export class AuthoritativeGuiBridge {
           Boolean(this.controller.viewModel.snapshot?.combat.active) ||
           isWorldNpcCurrentlyHostile(this, rec, sourcePath))
       if (forceAttack) {
+        this.interruptPlayerActions()
         void this.attackWorldEntity(sourcePath).catch(() => {})
         return
       }
     }
+    this.interruptPlayerActions()
     if (!subTrans && t !== 'Container') {
       const clientAny = this.client as unknown as {
         getInteractionTarget?: (id: string) => { usable?: boolean } | undefined

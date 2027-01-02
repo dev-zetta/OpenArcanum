@@ -1,4 +1,5 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
+import { cancelUncommittedCombatWindup, refundSupersededTurnBasedMove } from './methods-7'
 import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
@@ -1185,10 +1186,21 @@ export function _m_converse(_self: AuthorityServer, socket: CommandSocket, comma
     return _self.reject(command.id, 'QUEST_UNAVAILABLE', 'The conversation could not be safely read')
   }
   if (outcome.code !== undefined) return _self.reject(command.id, outcome.code, outcome.message)
+  let interruptedAction = false
+  if (!_self.options.pcMotion && command.type === 'talk') {
+    if (cancelUncommittedCombatWindup(_self)) interruptedAction = true
+    if (_self.movement) {
+      refundSupersededTurnBasedMove(_self, _self.movement)
+      _self.movement = null
+      interruptedAction = true
+    }
+  }
   if (source && command.type === 'talk') _self.conversations.invalidate()
   const aiChanged = _self.ai?.cancel(_self.activeConversation?.targetId, 'conversation') ?? false
   if (outcome.changed) {
     _self.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: command.type } }
+    _self.publish()
+  } else if (interruptedAction) {
     _self.publish()
   } else if (aiChanged) _self.publish(false)
   source?.recordRevision(_self.mutationRevision)
@@ -2086,12 +2098,38 @@ export function _m_transferGroundItem(_self: AuthorityServer, command: GroundCom
     (!amountSource || !_self.gold?.reviewGold(amountSource))
   )
     return _self.reject(command.id, 'UNSUPPORTED_ITEM', 'An amount may only be supplied for native Gold')
-  if (_self.admittedGroundGold(itemId)) return _self.transferGroundGold(command)
-  if (_self.admittedOrdinaryItem(itemId)) return _self.transferOrdinaryItem(command, true)
-  if (_self.admittedPotion(itemId)) return _self.transferOrdinaryItem(command)
+  const finalizeSucceededPickupInterrupt = <T extends { ok: boolean; revision?: number }>(out: T): T => {
+    if (!out.ok || command.type !== 'pickup' || _self.options.pcMotion) return out
+    let changed = false
+    if (cancelUncommittedCombatWindup(_self)) changed = true
+    if (_self.movement) {
+      refundSupersededTurnBasedMove(_self, _self.movement)
+      _self.movement = null
+      changed = true
+    }
+    if (!changed) return out
+    _self.publish()
+    return { ...out, revision: _self.revision }
+  }
+  if (_self.admittedGroundGold(itemId)) {
+    return finalizeSucceededPickupInterrupt(_self.transferGroundGold(command))
+  }
+  if (_self.admittedOrdinaryItem(itemId)) {
+    return finalizeSucceededPickupInterrupt(_self.transferOrdinaryItem(command, true))
+  }
+  if (_self.admittedPotion(itemId)) {
+    return finalizeSucceededPickupInterrupt(_self.transferOrdinaryItem(command))
+  }
   const transferred =
     command.type === 'drop' ? _self.ownership.drop(command.itemId) : _self.ownership.pickup(command.targetId)
   if (transferred.code !== undefined) return _self.reject(command.id, transferred.code, transferred.message)
+  if (command.type === 'pickup' && !_self.options.pcMotion) {
+    cancelUncommittedCombatWindup(_self)
+    if (_self.movement) {
+      refundSupersededTurnBasedMove(_self, _self.movement)
+      _self.movement = null
+    }
+  }
   _self.invalidateConversations()
   // A picked-up identity stops being public in the same committed snapshot.
   // Drop reveals only the item that now visibly exists on the floor.

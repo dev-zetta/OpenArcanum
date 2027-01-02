@@ -1060,7 +1060,13 @@ export default class ClientEngine extends ClientNetwork {
   oneShotRunStartedAt = 0
   cameraPanSubX = 0
   cameraPanSubY = 0
-  pendingRetargetDestination: Location | Array<number> | null = null
+  pendingRetargetQueue: {
+    destination: Location | Array<number>
+    waiters: Array<{
+      resolve: (value: MovementCompletion) => void
+      reject: (error: unknown) => void
+    }>
+  } | null = null
   lastGroundClickAt = 0
   lastGroundClickTile: readonly [number, number] | null = null
   localEquipmentAppearance: Partial<Pick<ActorAppearance, 'armor' | 'variant' | 'weapon' | 'shield'>> | null = null

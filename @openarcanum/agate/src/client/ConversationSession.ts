@@ -440,7 +440,20 @@ export default class ConversationSession {
 
   async begin(targetId: string): Promise<ConversationState | null> {
     const c = this.client
-    c.assertAuthorityCommandReady()
+    const ownActor = c.authorityState?.actors?.find(row => row.id === c.player?.id)
+    const canInterruptMove = !ownActor?.sourcePose && !c.preparingMovement
+    const combatSnap = c.authorityState?.combat
+    const combatOwn = combatSnap?.actors.find(row => row.id === c.player?.id)
+    const canInterruptCombatWindup =
+      canInterruptMove &&
+      Boolean(
+        combatOwn?.action && !combatOwn.action.resolved && combatSnap && combatSnap.clockMs < combatOwn.action.impactAtMs,
+      )
+    c.assertAuthorityCommandReady({
+      allowMovementRetarget: canInterruptMove,
+      allowCombatApproach: canInterruptMove,
+      allowCombatAction: canInterruptCombatWindup,
+    })
     if (!c.authorityState?.conversationTargets?.some(target => target.id === targetId))
       throw failure('This object has no supported conversation', 'UNKNOWN_TARGET')
     c.invalidateMerchant?.()

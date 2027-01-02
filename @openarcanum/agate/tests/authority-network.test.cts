@@ -581,7 +581,9 @@ test('command IDs cannot execute again while moving, after completion, or after 
   await join(owner)
   assert.equal((await command(owner, 1, [93, 99])).ok, true)
   rejection(await command(owner, 1, [94, 99]), 'REPLAYED_COMMAND', 1)
-  rejection(await command(owner, 2, [94, 99]), 'BUSY', 2)
+  // Private inventory reads remain BUSY while moving and still consume their command ID,
+  // while a new move command supersedes the active walk route immediately.
+  rejection(await checkpoint(owner, 2, 'inventory'), 'BUSY', 2)
   await snapshotWhere(owner, snapshot => actor(snapshot).lastCommand?.status === 'completed')
   const completed = actor(context.server.getSnapshot())
   rejection(await command(owner, 1, [94, 99]), 'REPLAYED_COMMAND', 1)
@@ -743,7 +745,7 @@ test('owner approaches a door on the server clock, observers agree, and prototyp
   ])
   assert.equal(accepted.targetId, doorId('front'))
   rejection(await use(owner, 1, 'front'), 'REPLAYED_COMMAND', 1)
-  rejection(await use(owner, 2, 'other'), 'BUSY', 2)
+  rejection(await checkpoint(owner, 2, 'inventory'), 'BUSY', 2)
   rejection(await use(observer, 100, 'front'), 'FORBIDDEN', 100)
   const walking = await snapshotWhere(observer, snapshot => actor(snapshot).movement?.progress > 0)
   assert.equal(walking.doors.find(door => door.id === doorId('front')).open, false)

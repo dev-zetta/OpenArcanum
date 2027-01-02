@@ -140,6 +140,8 @@ import {
   type Sighting,
 } from './support'
 
+const lastHitSensedAtMsByBrain = new WeakMap<object, number>()
+
 export function _m_tick(_self: AuthorityAi, 
   nowMs: number,
   canRun: (id: string) => boolean,
@@ -403,7 +405,18 @@ export function _m_tick(_self: AuthorityAi,
         if (old.selection || old.movement || old.pendingDoor) agent.interruption = 'authority-gate'
       } else {
         if (brain.originalFollow) _self.prepareOriginalGoal(agent, brain, nowMs, canRun)
-        if (profile.perception && brain.order.kind === 'patrol' && nowMs >= brain.nextSenseMs) {
+        const recentHitAt =
+          profile.combat?.targetId !== undefined
+            ? (_self.combat?.lastHostileHitAtMs?.(brain.id, profile.combat.targetId) ?? null)
+            : null
+        const prevHitSensedAt = lastHitSensedAtMsByBrain.get(brain) ?? -1
+        const hitSinceLastSense =
+          recentHitAt !== null &&
+          recentHitAt <= nowMs &&
+          recentHitAt > prevHitSensedAt &&
+          (!brain.lastSeen || recentHitAt > brain.lastSeen.seenAtMs)
+        if (profile.perception && brain.order.kind === 'patrol' && (nowMs >= brain.nextSenseMs || hitSinceLastSense)) {
+          if (recentHitAt !== null) lastHitSensedAtMsByBrain.set(brain, recentHitAt)
           const oldKey = brain.lastSeen ? sightingKey(brain.lastSeen) : null,
             oldVisible = brain.visible
           _self.sense(agent, brain, nowMs)
@@ -411,6 +424,14 @@ export function _m_tick(_self: AuthorityAi,
           if (oldKey !== newKey || oldVisible !== brain.visible) brain.nextThinkMs = nowMs
         }
         const combatFacts = _self.facts(agent, brain, nowMs)
+        if (
+          combatFacts.fighting &&
+          brain.selection &&
+          (brain.selection.intentId === 'patrol' ||
+            brain.selection.intentId === 'idle' ||
+            brain.selection.intentId === 'investigate')
+        )
+          interrupt('combat-engaged')
         if (
           combatFacts.wounded &&
           (brain.selection?.intentId === 'patrol' ||

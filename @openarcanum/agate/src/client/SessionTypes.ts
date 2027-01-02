@@ -173,6 +173,7 @@ export interface RevisionSnapshot {
   creationRequired?: boolean
 }
 export interface SessionSnapshot extends RevisionSnapshot {
+  actors?: readonly (SessionActor & { id: string })[]
   conversationTargets?: unknown
   combat?: CombatSnapshot
   pause?: { paused: boolean }
@@ -214,9 +215,14 @@ export interface SessionAuthority {
 export interface SessionClient {
   stopped: boolean
   ready: boolean
+  preparingMovement?: boolean
   player: { id: string }
   authority: SessionAuthority
-  authorityState: RevisionSnapshot & { conversationTargets?: ConversationTarget[] }
+  authorityState: RevisionSnapshot & {
+    actors?: readonly (SessionActor & { id: string })[]
+    combat?: CombatSnapshot
+    conversationTargets?: ConversationTarget[]
+  }
   events: { emit(event: string, value: unknown): unknown }
   inventoryState?: InventoryState | null
   readPrivateInventory?(value: unknown, revision: number): InventoryState
@@ -234,6 +240,9 @@ export interface SessionClient {
     allowPaused?: boolean
     allowCombatAction?: boolean
     allowUnable?: boolean
+    allowCombatRequest?: boolean
+    allowCombatApproach?: boolean
+    allowMovementRetarget?: boolean
   }): void
   invalidateConversation(): void
   invalidateMerchant?(message?: string): void

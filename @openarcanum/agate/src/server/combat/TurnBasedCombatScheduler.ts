@@ -197,6 +197,19 @@ export default class TurnBasedCombatScheduler {
     })
   }
 
+  refundAction(actorId: string, apRefund: number, fatigueRefund = 0): void {
+    if (!this.#active) return
+    const current = this.activeActor()
+    if (!current || current.actorId !== actorId) return
+    if (Number.isSafeInteger(apRefund) && apRefund > 0) {
+      current.ap = Math.min(current.maxAp, current.ap + apRefund)
+    }
+    if (Number.isSafeInteger(fatigueRefund) && fatigueRefund > 0) {
+      current.fatigue = Math.min(current.maxFatigue, current.fatigue + fatigueRefund)
+      if (current.fatigue > 0 && current.alive) current.conscious = true
+    }
+  }
+
   endTurn(actorId: string, nowMs = Date.now()): string | null {
     if (!this.#active)
       throw Object.assign(new Error('No turn-based encounter is active'), { code: 'NO_ACTIVE_ENCOUNTER' })

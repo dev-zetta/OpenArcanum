@@ -1818,9 +1818,14 @@ export function updateAuthorityPresentation(self: ClientEngine) {
         : Math.min(path.length - 1, baseProgress + lag / movement.durationMs)
 
       let progress = targetProgress
-      if (!paused && self.authorityVisualMove?.commandId === movement.commandId) {
-        const prior = self.authorityVisualMove.progress
-        frameDtMs = Math.min(50, Math.max(1, now - self.authorityVisualMove.lastTs))
+      let blendDx = 0,
+        blendDy = 0
+      const priorMove = self.authorityVisualMove as
+        | (NonNullable<typeof self.authorityVisualMove> & { blendDx?: number; blendDy?: number })
+        | null
+      if (!paused && priorMove?.commandId === movement.commandId) {
+        const prior = priorMove.progress
+        frameDtMs = Math.min(50, Math.max(1, now - priorMove.lastTs))
         const err = targetProgress - prior
         if (Math.abs(err) > 1.75) {
           progress = targetProgress
@@ -1828,17 +1833,43 @@ export function updateAuthorityPresentation(self: ClientEngine) {
           const rate = Math.max(0.75, Math.min(1.45, 1 + err * 1.5))
           progress = Math.min(path.length - 1, prior + (frameDtMs / movement.durationMs) * rate)
         }
+        const decay = Math.exp(-frameDtMs / 65)
+        blendDx = (priorMove.blendDx ?? 0) * decay
+        blendDy = (priorMove.blendDy ?? 0) * decay
       }
       const seg = Math.min(path.length - 2, Math.max(0, Math.floor(progress)))
       const fraction = Math.max(0, Math.min(1, progress - seg))
       const p0 = path[seg]!,
         p1 = path[seg + 1]!
       sprite.stage = String(Location.velocityToDirection({ x: p1[0] - p0[0], y: p1[1] - p0[1] }))
-      x = p0[0] + (p1[0] - p0[0]) * fraction
-      y = p0[1] + (p1[1] - p0[1]) * fraction
+      const rawX = p0[0] + (p1[0] - p0[0]) * fraction
+      const rawY = p0[1] + (p1[1] - p0[1]) * fraction
+      if (!paused && priorMove && priorMove.commandId !== movement.commandId) {
+        frameDtMs = Math.min(50, Math.max(1, now - priorMove.lastTs))
+        const deltaX = priorMove.lastX - rawX
+        const deltaY = priorMove.lastY - rawY
+        if (Math.hypot(deltaX, deltaY) <= 1.75) {
+          const decay = Math.exp(-frameDtMs / 65)
+          blendDx = deltaX * decay
+          blendDy = deltaY * decay
+        }
+      }
+      if (Math.hypot(blendDx, blendDy) < 0.005) {
+        blendDx = 0
+        blendDy = 0
+      }
+      x = rawX + blendDx
+      y = rawY + blendDy
       self.authorityVisualMove = paused
         ? null
-        : { commandId: movement.commandId, progress, lastTs: now, lastX: x, lastY: y }
+        : ({
+            commandId: movement.commandId,
+            progress,
+            lastTs: now,
+            lastX: x,
+            lastY: y,
+            ...(blendDx !== 0 || blendDy !== 0 ? { blendDx, blendDy } : {}),
+          } as typeof self.authorityVisualMove)
     } else {
       const index = movement ? Math.min(movement.index, path.length - 2) : path.length - 2
       const p0 = path[index]!,

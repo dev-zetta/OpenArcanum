@@ -882,6 +882,11 @@ export default class AuthorityCombat {
   isBusy(id: string): boolean {
     return !this.disposed && !!this.state?.actors.find(actor => actor.id === id)?.action
   }
+  canCancelAction(id: string): boolean {
+    if (this.disposed || !this.supported || !this.state) return false
+    const actor = this.state.actors.find(row => row.id === id)
+    return !!actor?.action && !actor.action.resolved && actor.action.impactAtMs > this.state.clockMs && this.canAct(id)
+  }
   lastHostileHitAtMs(victimId: string, attackerId: string): number | null {
     if (this.disposed) return null
     const hit = this.state?.actors.find(actor => actor.id === victimId)?.lastHostileHit

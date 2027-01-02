@@ -1253,6 +1253,7 @@ export async function manageFollowerGear(
   if (action === 'order') {
     const nextOrd: 'follow' | 'wait' = orderArg === 'wait' ? 'wait' : 'follow'
     b.recruitedFollowerOrders.set(followerName, nextOrd)
+    if (nextOrd === 'wait') b.cancelFollowerTween(followerName)
     const authComp = b.latestCompanions?.companions.find(c => c.label.toLowerCase() === followerName.toLowerCase())
     if (authComp) void b.client.orderCompanion(authComp.id, nextOrd)
     if (nextOrd === 'follow') b.syncFollowerPositions()
@@ -2298,7 +2299,8 @@ export async function interactWithWorldEntity(
       ? [snapLoc[0], snapLoc[1]]
       : [0, 0]
 
-  if (clientAny.movePlayerTo && Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
+  const interactEpoch = b.interruptPlayerActions()
+  if (Math.hypot(tx - pLoc[0], ty - pLoc[1]) > 2.2) {
     const offsets: readonly (readonly [number, number])[] = [
       [0, 1],
       [1, 0],
@@ -2309,18 +2311,18 @@ export async function interactWithWorldEntity(
       [1, -1],
       [-1, -1],
     ]
-    for (const [dx, dy] of offsets) {
-      try {
-        await Promise.race([
-          clientAny.movePlayerTo([tx + dx, ty + dy]),
-          new Promise(resolve => setTimeout(resolve, 6500)),
-        ])
-        break
-      } catch {
-        // Try next adjacent tile
-      }
+    const reached = await b.approachWorldTile(
+      offsets.map(([dx, dy]) => [tx + dx, ty + dy] as const),
+      6500,
+      interactEpoch,
+    )
+    if (!reached || b.playerActionEpoch !== interactEpoch) {
+      return { ok: false, targetId: sourceId, name: displayName, error: 'Interaction interrupted' }
     }
-    await new Promise(resolve => setTimeout(resolve, 180))
+    await new Promise(resolve => setTimeout(resolve, 120))
+    if (b.playerActionEpoch !== interactEpoch) {
+      return { ok: false, targetId: sourceId, name: displayName, error: 'Interaction interrupted' }
+    }
   }
 
   const subTransition = b.lookupSubMapTransition(found)

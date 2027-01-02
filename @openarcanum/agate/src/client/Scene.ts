@@ -3470,6 +3470,10 @@ export default class Scene {
 
   disposeRemotePartyAvatars(): void {
     for (const container of this.remotePartyAvatars.values()) {
+      const rafId = (container as Container & { _rafId?: number })._rafId
+      if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+      }
       container.parent?.removeChild(container)
       container.destroy({ children: true })
     }
@@ -3544,9 +3548,53 @@ export default class Scene {
         this.remotePartyLayer.addChild(avatar)
         this.remotePartyAvatars.set(member.actorId, avatar)
       }
-      avatar.position.set(projected.x, projected.y)
+      const avatarCache = avatar as Container & {
+        _lastAlive?: boolean
+        _lastHpBarW?: number
+        _targetX?: number
+        _targetY?: number
+        _rafId?: number
+      }
+      if (avatarCache._targetX === undefined || avatarCache._targetY === undefined) {
+        avatar.position.set(projected.x, projected.y)
+        avatarCache._targetX = projected.x
+        avatarCache._targetY = projected.y
+      } else if (avatarCache._targetX !== projected.x || avatarCache._targetY !== projected.y) {
+        avatarCache._targetX = projected.x
+        avatarCache._targetY = projected.y
+        const distPx = Math.hypot(projected.x - avatar.position.x, projected.y - avatar.position.y)
+        if (distPx > 360 || typeof requestAnimationFrame !== 'function') {
+          if (avatarCache._rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(avatarCache._rafId)
+            avatarCache._rafId = undefined
+          }
+          avatar.position.set(projected.x, projected.y)
+        } else if (avatarCache._rafId === undefined) {
+          let lastTs = performance.now()
+          const stepTween = (now: number) => {
+            if (!avatar || avatar.destroyed) {
+              avatarCache._rafId = undefined
+              return
+            }
+            const dt = Math.min(50, Math.max(1, now - lastTs))
+            lastTs = now
+            const tx = avatarCache._targetX ?? projected.x
+            const ty = avatarCache._targetY ?? projected.y
+            const dx = tx - avatar.position.x
+            const dy = ty - avatar.position.y
+            if (Math.hypot(dx, dy) <= 0.75) {
+              avatar.position.set(tx, ty)
+              avatarCache._rafId = undefined
+              return
+            }
+            const alpha = 1 - Math.exp(-dt / 85)
+            avatar.position.set(avatar.position.x + dx * alpha, avatar.position.y + dy * alpha)
+            avatarCache._rafId = requestAnimationFrame(stepTween)
+          }
+          avatarCache._rafId = requestAnimationFrame(stepTween)
+        }
+      }
       avatar.alpha = member.prowling ? 0.45 : 1
-      const avatarCache = avatar as Container & { _lastAlive?: boolean; _lastHpBarW?: number }
       const token = avatar.getChildByLabel('token') as InstanceType<typeof PIXI.Graphics> | null
       if (token && avatarCache._lastAlive !== member.alive) {
         avatarCache._lastAlive = member.alive
@@ -3573,6 +3621,10 @@ export default class Scene {
 
     for (const [id, avatar] of this.remotePartyAvatars) {
       if (!activeIds.has(id)) {
+        const rafId = (avatar as Container & { _rafId?: number })._rafId
+        if (rafId !== undefined && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId)
+        }
         avatar.parent?.removeChild(avatar)
         avatar.destroy({ children: true })
         this.remotePartyAvatars.delete(id)

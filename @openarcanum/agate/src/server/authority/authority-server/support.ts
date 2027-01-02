@@ -1324,6 +1324,9 @@ export interface Movement {
   pendingTravelId?: string
   pendingItemUse?: PendingItemUse
   pendingAttack?: PendingAttack
+  tbRound?: number
+  tbApPerStep?: number
+  tbFatiguePerStep?: number
 }
 export interface PublicLightFrameContext {
   readonly owner: AuthorityObjectLights | null

@@ -2283,7 +2283,14 @@ export function _m_dispatchCommand(_self: AuthorityServer, socket: CommandSocket
       !combat
     )
       return _self.reject(command.id, 'PAUSED', 'The local game is paused')
-    if (_self.movement && !townmap && !(_self.movement.pendingAttack && (combat || cancelAttack)))
+    const interruptsActiveMovement =
+      !_self.options.pcMotion && (move || use || travel || talk || pickup || combat || combatAction)
+    if (
+      _self.movement &&
+      !townmap &&
+      !interruptsActiveMovement &&
+      !(_self.movement.pendingAttack && (combat || cancelAttack))
+    )
       return _self.reject(command.id, 'BUSY', 'The actor is already moving')
     if (
       _self.sourceSpellWorld &&
@@ -2298,6 +2305,10 @@ export function _m_dispatchCommand(_self: AuthorityServer, socket: CommandSocket
       readAuthorityOriginalSourcePcMoveStatus(_self.sourceSpellWorld, _self.player).length
     )
       return _self.reject(command.id, 'BUSY', 'The actor is already moving')
+    const canInterruptCombatWindup =
+      !_self.options.pcMotion &&
+      (move || use || travel || talk || pickup || combatAction) &&
+      Boolean(_self.combat?.canCancelAction(ACTOR_ID))
     if (
       !closeConversation &&
       !checkpoint &&
@@ -2308,6 +2319,7 @@ export function _m_dispatchCommand(_self: AuthorityServer, socket: CommandSocket
       !companions &&
       !combat &&
       !combatAction &&
+      !canInterruptCombatWindup &&
       _self.combat &&
       (!_self.combat.canAct(ACTOR_ID) || _self.combat.isBusy(ACTOR_ID))
     )
@@ -2455,6 +2467,62 @@ export function computeAuthoritativePlayerStepMs(
   return Math.max(80, Math.round(metrics.msPerEuclideanTile * avgStepEuclid))
 }
 
+export function cancelUncommittedCombatWindup(_self: AuthorityServer): boolean {
+  if (_self.options.pcMotion || !_self.combat?.canCancelAction(ACTOR_ID)) return false
+  const cancelTx = _self.combat.cancel(ACTOR_ID)
+  cancelTx.apply()
+  cancelTx.publish()
+  cancelTx.discard()
+  return true
+}
+
+function unwalkedTurnBasedSteps(
+  _self: AuthorityServer,
+  prevMove: AuthorityServer['movement'],
+  committedExtraStep = false,
+): { apRefund: number; ftRefund: number } {
+  if (!prevMove || prevMove.tbRound === undefined) return { apRefund: 0, ftRefund: 0 }
+  const scheduler = _self.gameplayRuntime?._combatScheduler
+  const snap = scheduler?.snapshot()
+  const activeTurn = scheduler?.activeActor()
+  if (!scheduler || !snap?.active || snap.mode === 'real-time' || snap.round !== prevMove.tbRound) {
+    return { apRefund: 0, ftRefund: 0 }
+  }
+  if (!activeTurn || activeTurn.actorId !== ACTOR_ID) return { apRefund: 0, ftRefund: 0 }
+  const totalSteps = Math.max(0, prevMove.path.length - 1)
+  const walkedSteps = Math.min(totalSteps, prevMove.index + (committedExtraStep ? 1 : 0))
+  const unwalkedSteps = Math.max(0, totalSteps - walkedSteps)
+  if (unwalkedSteps <= 0) return { apRefund: 0, ftRefund: 0 }
+  return {
+    apRefund: unwalkedSteps * (prevMove.tbApPerStep ?? 0),
+    ftRefund: unwalkedSteps * (prevMove.tbFatiguePerStep ?? 0),
+  }
+}
+
+export function refundSupersededTurnBasedMove(
+  _self: AuthorityServer,
+  prevMove: AuthorityServer['movement'],
+  committedExtraStep = false,
+): void {
+  const { apRefund, ftRefund } = unwalkedTurnBasedSteps(_self, prevMove, committedExtraStep)
+  if (apRefund <= 0 && ftRefund <= 0) return
+  const scheduler = _self.gameplayRuntime?._combatScheduler
+  const activeTurn = scheduler?.activeActor()
+  scheduler?.refundAction(ACTOR_ID, apRefund, 0)
+  if (ftRefund > 0) {
+    const actor = _self.gameplayRuntime?.actorStates.get(ACTOR_ID)
+    if (actor) {
+      const maxFt = Math.max(actor.fatiguePoints, activeTurn?.maxFatigue ?? 0)
+      actor.fatiguePoints = Math.min(maxFt, actor.fatiguePoints + ftRefund)
+      if (actor.fatiguePoints > 0 && actor.alive) actor.unconscious = false
+    }
+  }
+  if (_self.gameplayRuntime) {
+    _self.gameplayRuntime._touched = true
+    _self._p_broadcastBetaSnapshots()
+  }
+}
+
 export function _m_beginMove(_self: AuthorityServer, command: CommandBase, target: Position, pendingTravelId?: string) {
   if (_self._p_npcHealingQueue?.hasGoal())
     return _self.reject(command.id, 'BUSY', 'Wait until healing finishes before moving')
@@ -2468,23 +2536,17 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   if (x < 0 || y < 0 || x >= _self.map.width * Sector.Width || y >= _self.map.height * Sector.Height) {
     return _self.reject(command.id, 'OUT_OF_BOUNDS', 'Destination is outside the map')
   }
+  const prevMove = !_self.options.pcMotion && _self.movement && !_self.stopped ? _self.movement : null
   let carryElapsedMs = 0
   let carryDurationMs = _self.stepDurationMs
   let carryNextTile: Position | null = null
-  if (!_self.options.pcMotion && _self.movement && !_self.paused && !_self.stopped) {
-    const now = performance.now()
-    _self.advanceMovement(now, false)
-    if (_self.movement && _self.movement.index + 1 < _self.movement.path.length) {
-      carryNextTile = _self.movement.path[_self.movement.index + 1]!
-      carryDurationMs = Math.max(1, _self.movement.durationMs)
-      carryElapsedMs = Math.max(
-        0,
-        Math.min(
-          carryDurationMs - 1,
-          Math.floor(now - _self.movement.startedAt - _self.movement.index * _self.movement.durationMs),
-        ),
-      )
-    }
+  if (prevMove && prevMove.index + 1 < prevMove.path.length) {
+    carryNextTile = prevMove.path[prevMove.index + 1]!
+    carryDurationMs = Math.max(1, prevMove.durationMs)
+    const liveElapsed = _self.paused
+      ? prevMove.elapsedMs
+      : Math.floor(performance.now() - prevMove.startedAt - prevMove.index * prevMove.durationMs)
+    carryElapsedMs = Math.max(0, Math.min(carryDurationMs - 1, liveElapsed))
   }
   const origin = _self.player.base.location
   if (
@@ -2511,6 +2573,11 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
       } catch (error) {
         return _self.reject(command.id, 'TRAVEL_UNAVAILABLE', errorMessage(error))
       }
+    }
+    cancelUncommittedCombatWindup(_self)
+    if (!_self.options.pcMotion) {
+      refundSupersededTurnBasedMove(_self, prevMove)
+      _self.movement = null
     }
     const result = {
       ok: true,
@@ -2540,10 +2607,43 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
   }
   if (_self.map.isTileBlocked(x, y))
     return _self.reject(command.id, 'BLOCKED', 'Destination is blocked, empty or unloaded')
-  let path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])
-  if (path.length < 2) return _self.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
   const tbSnap = _self.gameplayRuntime?._combatScheduler.snapshot()
-  if (tbSnap?.active && tbSnap.mode !== 'real-time') {
+  const isTurnBasedActive = Boolean(tbSnap?.active && tbSnap.mode !== 'real-time')
+  let path = _self.map.pathFind.findPath(origin, new Location(x, y)).map((point): Position => [point.x, point.y])
+  // Mid-stride forward/lateral branch (real-time only so Turn-Based routes never spend an extra AP step):
+  if (
+    !_self.options.pcMotion &&
+    !isTurnBasedActive &&
+    carryNextTile !== null &&
+    carryElapsedMs > 0 &&
+    carryElapsedMs / Math.max(1, carryDurationMs) >= 0.35 &&
+    (path.length < 2 || path[1]![0] !== carryNextTile[0] || path[1]![1] !== carryNextTile[1]) &&
+    !_self.map.isTileBlocked(carryNextTile[0], carryNextTile[1]) &&
+    !_self.ai?.isReserved(carryNextTile) &&
+    !_self.travel?.at(carryNextTile)
+  ) {
+    if (carryNextTile[0] === x && carryNextTile[1] === y) {
+      path = [[origin.x, origin.y], [x, y]]
+    } else {
+      const branch = _self.map.pathFind
+        .findPath(new Location(carryNextTile[0], carryNextTile[1]), new Location(x, y))
+        .map((point): Position => [point.x, point.y])
+      if (branch.length >= 2 && (branch[1]![0] !== origin.x || branch[1]![1] !== origin.y)) {
+        path = [[origin.x, origin.y], ...branch]
+      }
+    }
+  }
+  if (path.length < 2) return _self.reject(command.id, 'NO_PATH', 'No walkable path reaches the destination')
+  const preserveStride =
+    !_self.options.pcMotion &&
+    carryNextTile !== null &&
+    carryElapsedMs > 0 &&
+    path[1]![0] === carryNextTile[0] &&
+    path[1]![1] === carryNextTile[1]
+  let tbRound: number | undefined
+  let tbApPerStep: number | undefined
+  let tbFatiguePerStep: number | undefined
+  if (isTurnBasedActive && tbSnap) {
     const activeTurn = _self.gameplayRuntime!._combatScheduler.activeActor()
     if (activeTurn && activeTurn.actorId !== ACTOR_ID) {
       return _self.reject(
@@ -2553,15 +2653,24 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
       )
     }
     if (activeTurn && activeTurn.actorId === ACTOR_ID) {
+      const pendingRefund = unwalkedTurnBasedSteps(_self, prevMove, false)
+      const effectiveAp = Math.min(activeTurn.maxAp, activeTurn.ap + pendingRefund.apRefund)
+      const effectiveFatigue = actorBeforeMove
+        ? Math.min(Math.max(actorBeforeMove.fatiguePoints, activeTurn.maxFatigue), actorBeforeMove.fatiguePoints + pendingRefund.ftRefund)
+        : 0
       const wantedSteps = path.length - 1
       const allowOverreach = (command as { allowOverreach?: boolean }).allowOverreach === true
-      if (activeTurn.ap >= 1) {
-        const maxSteps = Math.min(wantedSteps, activeTurn.ap)
+      if (effectiveAp >= 1) {
+        refundSupersededTurnBasedMove(_self, prevMove, false)
+        const maxSteps = Math.min(wantedSteps, _self.gameplayRuntime!._combatScheduler.activeActor()!.ap)
         path = path.slice(0, maxSteps + 1)
         _self.gameplayRuntime!._combatScheduler.spendAction(ACTOR_ID, maxSteps, false)
+        tbRound = tbSnap.round
+        tbApPerStep = 1
         _self.gameplayRuntime!._touched = true
         _self._p_broadcastBetaSnapshots()
-      } else if (allowOverreach && actorBeforeMove && actorBeforeMove.fatiguePoints >= 2) {
+      } else if (allowOverreach && actorBeforeMove && effectiveFatigue >= 2) {
+        refundSupersededTurnBasedMove(_self, prevMove, false)
         // Original Arcanum 1.0.7.4 Turn-Based Fatigue Overreach (Manual p. 87):
         // Explicit overreach spends 2 FT per extra tile step when AP is 0.
         const maxOverreachSteps = Math.min(wantedSteps, Math.floor(actorBeforeMove.fatiguePoints / 2))
@@ -2570,6 +2679,8 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
         if (actorBeforeMove.fatiguePoints <= 0) {
           actorBeforeMove.unconscious = true
         }
+        tbRound = tbSnap.round
+        tbFatiguePerStep = 2
         _self.gameplayRuntime!._touched = true
         _self._p_broadcastBetaSnapshots()
       } else {
@@ -2582,9 +2693,8 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     }
   }
   if (_self.options.pcMotion) return _self.beginNativeMovement(command, path, target, runRequested)
+  cancelUncommittedCombatWindup(_self)
   const startedNow = performance.now()
-  const preserveStride =
-    carryNextTile !== null && carryElapsedMs > 0 && path[1]![0] === carryNextTile[0] && path[1]![1] === carryNextTile[1]
   const effectiveStepMs = computeAuthoritativePlayerStepMs(_self, path)
   const scaledCarryMs = preserveStride
     ? Math.min(effectiveStepMs - 1, Math.max(0, Math.floor((carryElapsedMs / carryDurationMs) * effectiveStepMs)))
@@ -2597,6 +2707,9 @@ export function _m_beginMove(_self: AuthorityServer, command: CommandBase, targe
     durationMs: effectiveStepMs,
     startedAt: startedNow - scaledCarryMs,
     ...(pendingTravelId ? { pendingTravelId } : {}),
+    ...(tbRound !== undefined ? { tbRound } : {}),
+    ...(tbApPerStep !== undefined ? { tbApPerStep } : {}),
+    ...(tbFatiguePerStep !== undefined ? { tbFatiguePerStep } : {}),
   }
   _self.invalidateConversations()
   _self.lastCommand = {

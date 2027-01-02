@@ -977,6 +977,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
           n.toLowerCase().includes(dlg.npcName.toLowerCase())
         ) {
           b.recruitedFollowerOrders.set(n, 'wait')
+          b.cancelFollowerTween(n)
           b.pushLog(`${n} will wait here.`)
         }
       }
@@ -1017,6 +1018,7 @@ export function applyRetailDialogueEffects(b: AuthoritativeGuiBridge, effects: s
       for (const n of b.recruitedNpcNames) {
         if (dlg.npcName.toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(dlg.npcName.toLowerCase())) {
           b.recruitedFollowerOrders.set(n, 'back-off')
+          b.cancelFollowerTween(n)
         }
       }
       continue

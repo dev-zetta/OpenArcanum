@@ -1,5 +1,9 @@
 import { authorityProfile } from '../../../shared/profiler/runtime'
-import { computeAuthoritativePlayerStepMs } from './methods-7'
+import {
+  cancelUncommittedCombatWindup,
+  computeAuthoritativePlayerStepMs,
+  refundSupersededTurnBasedMove,
+} from './methods-7'
 import {
   readOriginalPcMotionWorldCheckpoint,
   readAuthoritySourceDialogueHostility,
@@ -2000,6 +2004,11 @@ export function _m_useTarget(_self: AuthorityServer, command: TargetCommand) {
   if (path.length === 1) {
     const applied = _self.applyUse(interactions, pending)
     if (applied.code !== undefined) return _self.reject(command.id, applied.code, applied.message)
+    cancelUncommittedCombatWindup(_self)
+    if (!_self.options.pcMotion) {
+      refundSupersededTurnBasedMove(_self, _self.movement)
+      _self.movement = null
+    }
     _self.invalidateConversations()
     _self.lastCommand = { ...record, status: 'completed', result: applied.result }
     _self.publish()
@@ -2035,13 +2044,27 @@ export function _m_useTarget(_self: AuthorityServer, command: TargetCommand) {
   // Walk and retains the service's own logical arrival/range plan unchanged.
   if (_self.options.pcMotion)
     return _self.beginNativeMovement(command, path, path[path.length - 1]!, false, pending, kind)
+  const prevMove = _self.movement
+  cancelUncommittedCombatWindup(_self)
+  refundSupersededTurnBasedMove(_self, prevMove)
+  const now = performance.now()
+  const nextStepMs = computeAuthoritativePlayerStepMs(_self, path)
+  const sameFirstStep =
+    prevMove &&
+    prevMove.index + 1 < prevMove.path.length &&
+    prevMove.path[prevMove.index + 1]![0] === path[1]![0] &&
+    prevMove.path[prevMove.index + 1]![1] === path[1]![1]
+  const carryMs =
+    sameFirstStep && prevMove.elapsedMs > 0
+      ? Math.min(nextStepMs - 1, Math.max(0, Math.floor((prevMove.elapsedMs / Math.max(1, prevMove.durationMs)) * nextStepMs)))
+      : 0
   _self.movement = {
     commandId: command.id,
     path,
     index: 0,
-    elapsedMs: 0,
-    durationMs: computeAuthoritativePlayerStepMs(_self, path),
-    startedAt: performance.now(),
+    elapsedMs: carryMs,
+    durationMs: nextStepMs,
+    startedAt: now - carryMs,
     pendingUse: pending,
     pendingUseKind: kind,
   }
@@ -2316,22 +2339,29 @@ export function _m_privateCombatView(_self: AuthorityServer) {
   }
   const view = _self.combat.privateView()
   if (!view.supported) return view
-  if (_self.movement?.pendingAttack) return { ...view, busy: true, canCancel: view.actor.life === 'conscious' }
-  if (_self.movement || !_self.combat.canAct(ACTOR_ID) || view.busy) return view
+  const approachingAttack = Boolean(_self.movement?.pendingAttack)
+  const canInterruptWindup = !_self.options.pcMotion && _self.combat.canCancelAction(ACTOR_ID)
+  if ((_self.options.pcMotion && _self.movement) || !_self.combat.canAct(ACTOR_ID) || (view.busy && !canInterruptWindup)) {
+    return approachingAttack ? { ...view, busy: true, canCancel: view.actor.life === 'conscious' } : view
+  }
+  const targets = view.targets.map(target => {
+    if (target.attackable) return target
+    try {
+      _self.combat.planApproach(ACTOR_ID, target.id, !_self.options.pcMotion && !_self.activeConversation)
+      const { reason: _reason, ...row } = target
+      return { ...row, attackable: true }
+    } catch (error) {
+      if (!['NO_PATH', 'ATTACK_UNAVAILABLE', 'UNSUPPORTED_COMBAT_WEAPON'].includes(String(errorCode(error))))
+        throw error
+      return { ...target, reason: errorMessage(error) }
+    }
+  })
+  if (approachingAttack) {
+    return { ...view, busy: true, canCancel: view.actor.life === 'conscious', targets }
+  }
   return {
     ...view,
-    targets: view.targets.map(target => {
-      if (target.attackable) return target
-      try {
-        _self.combat.planApproach(ACTOR_ID, target.id)
-        const { reason: _reason, ...row } = target
-        return { ...row, attackable: true }
-      } catch (error) {
-        if (!['NO_PATH', 'ATTACK_UNAVAILABLE', 'UNSUPPORTED_COMBAT_WEAPON'].includes(String(errorCode(error))))
-          throw error
-        return { ...target, reason: errorMessage(error) }
-      }
-    }),
+    targets,
   }
 }
 
@@ -2343,12 +2373,46 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
   if (!_self.currentRevision(command.expectedRevision))
     return _self.reject(command.id, 'STALE_REVISION', 'Refresh combat before issuing another intention')
   if (command.type === 'attack') {
+    const priorWindupTx =
+      !_self.options.pcMotion && _self.combat.canCancelAction(ACTOR_ID) ? _self.combat.cancel(ACTOR_ID) : undefined
+    priorWindupTx?.apply()
+    let priorWindupSettled = !priorWindupTx
+    const rollbackPriorWindup = () => {
+      if (priorWindupSettled || !priorWindupTx) return
+      priorWindupSettled = true
+      priorWindupTx.rollback()
+      priorWindupTx.discard()
+    }
+    const commitPriorWindup = () => {
+      if (priorWindupSettled || !priorWindupTx) return
+      priorWindupSettled = true
+      priorWindupTx.publish()
+      priorWindupTx.discard()
+    }
     try {
-      const { target, path } = _self.combat.planApproach(ACTOR_ID, command.targetId)
+      const { target, path } = _self.combat.planApproach(
+        ACTOR_ID,
+        command.targetId,
+        !_self.options.pcMotion && !_self.activeConversation,
+      )
       if (path.length > 1) {
-        if (_self._p_npcHealingQueue?.hasGoal())
+        if (_self._p_npcHealingQueue?.hasGoal()) {
+          rollbackPriorWindup()
           return _self.reject(command.id, 'BUSY', 'Wait until healing finishes before approaching an opponent')
+        }
         const previous = _self.lastCommand,
+          prevMove = _self.movement,
+          now = performance.now(),
+          nextStepMs = computeAuthoritativePlayerStepMs(_self, path),
+          sameFirstStep =
+            prevMove &&
+            prevMove.index + 1 < prevMove.path.length &&
+            prevMove.path[prevMove.index + 1]![0] === path[1]![0] &&
+            prevMove.path[prevMove.index + 1]![1] === path[1]![1],
+          carryMs =
+            sameFirstStep && prevMove.elapsedMs > 0
+              ? Math.min(nextStepMs - 1, Math.max(0, Math.floor((prevMove.elapsedMs / Math.max(1, prevMove.durationMs)) * nextStepMs)))
+              : 0,
           manager = _self.world.entityManager as unknown as Manager
         const pendingAttack: PendingAttack = {
           targetId: command.targetId,
@@ -2372,9 +2436,9 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
           commandId: command.id,
           path,
           index: 0,
-          elapsedMs: 0,
-          durationMs: computeAuthoritativePlayerStepMs(_self, path),
-          startedAt: performance.now(),
+          elapsedMs: carryMs,
+          durationMs: nextStepMs,
+          startedAt: now - carryMs,
           pendingAttack,
         }
         _self.lastCommand = { id: command.id, type: 'attack', targetId: command.targetId, status: 'accepted' }
@@ -2382,10 +2446,12 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
         try {
           result = { kind: 'combat', ..._self.privateCombatView() }
         } catch (error) {
-          _self.movement = null
+          _self.movement = prevMove
           _self.lastCommand = previous
           throw error
         }
+        commitPriorWindup()
+        refundSupersededTurnBasedMove(_self, prevMove)
         _self.invalidateConversations()
         _self.publish()
         return {
@@ -2400,7 +2466,51 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
         }
       }
     } catch (error) {
+      rollbackPriorWindup()
       return _self.reject(command.id, String(errorCode(error) ?? 'COMBAT_UNAVAILABLE'), errorMessage(error))
+    }
+    const prevMove = _self.movement
+    if (!_self.options.pcMotion) _self.movement = null
+    let transaction: ReturnType<AuthorityCombat['attack']> | undefined
+    let result
+    try {
+      transaction = _self.combat.attack(ACTOR_ID, command.targetId)
+      transaction.apply()
+      result = { kind: 'combat', ..._self.privateCombatView() }
+    } catch (error) {
+      if (!_self.options.pcMotion) _self.movement = prevMove
+      transaction?.rollback()
+      transaction?.discard()
+      rollbackPriorWindup()
+      const code = errorCode(error)
+      const allowed = [
+        'COMBAT_UNAVAILABLE',
+        'ATTACK_UNAVAILABLE',
+        'CANNOT_CANCEL_ATTACK',
+        'UNKNOWN_COMBAT_ACTOR',
+        'UNSUPPORTED_COMBAT_WEAPON',
+      ]
+      return _self.reject(
+        command.id,
+        typeof code === 'string' && allowed.includes(code) ? code : 'COMBAT_UNAVAILABLE',
+        errorMessage(error),
+      )
+    }
+    commitPriorWindup()
+    transaction.publish()
+    transaction.discard()
+    if (!_self.options.pcMotion) refundSupersededTurnBasedMove(_self, prevMove)
+    _self.invalidateConversations()
+    _self.lastCommand = { id: command.id, type: command.type, status: 'completed', result: { kind: 'combat' } }
+    _self.publish()
+    return {
+      ok: true,
+      version: PROTOCOL_VERSION,
+      id: command.id,
+      actorId: ACTOR_ID,
+      status: 'completed',
+      result,
+      revision: _self.revision,
     }
   } else if (_self.movement?.pendingAttack) {
     const movement = _self.movement
@@ -2412,6 +2522,7 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
       _self.movement = movement
       return _self.reject(command.id, 'COMBAT_UNAVAILABLE', errorMessage(error))
     }
+    refundSupersededTurnBasedMove(_self, movement)
     _self.lastCommand = { id: command.id, type: 'cancel-attack', status: 'completed', result: { kind: 'combat' } }
     _self.publish()
     return {
@@ -2424,11 +2535,10 @@ export function _m_changeCombat(_self: AuthorityServer, command: CombatCommand) 
       revision: _self.revision,
     }
   }
-  let transaction: ReturnType<AuthorityCombat['attack']> | undefined
+  let transaction: ReturnType<AuthorityCombat['cancel']> | undefined
   let result
   try {
-    transaction =
-      command.type === 'attack' ? _self.combat.attack(ACTOR_ID, command.targetId) : _self.combat.cancel(ACTOR_ID)
+    transaction = _self.combat.cancel(ACTOR_ID)
     transaction.apply()
     result = { kind: 'combat', ..._self.privateCombatView() }
   } catch (error) {

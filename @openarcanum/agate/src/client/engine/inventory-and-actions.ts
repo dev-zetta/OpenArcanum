@@ -1,4 +1,5 @@
 import { rendererProfile } from '../../shared/profiler/runtime'
+import { drainPendingRetarget, settleSupersededClientMovement } from './session-and-world'
 import ClientSoundSchemes from '../ClientSoundSchemes'
 import { readSnapshotMovementModes, type MovementMode, type MovementModeState } from '../../shared/MovementModes'
 import { AUTHORITY_PROTOCOL_VERSION, type GameplaySnapshot } from '../../shared/AuthorityProtocol'
@@ -299,11 +300,28 @@ export async function useTarget(self: ClientEngine, targetId: string, { groundAc
     scriptEpoch = self.authorityState?.scriptEpoch,
     authority = self.authority
   try {
+    const actor = self.authorityState?.actors?.find(row => row.id === self.player?.id)
+    const canInterruptMove = !actor?.sourcePose && !self.preparingMovement
+    const combatSnap = self.authorityState?.combat
+    const combatOwn = combatSnap?.actors.find(row => row.id === self.player?.id)
+    const canInterruptCombatWindup =
+      canInterruptMove &&
+      Boolean(
+        combatOwn?.action && !combatOwn.action.resolved && combatSnap && combatSnap.clockMs < combatOwn.action.impactAtMs,
+      )
+    if (canInterruptMove && !self.mapLoading && !self.mapActivationPending && self.travelRequest) {
+      self.travelRequest = undefined
+    }
     self.assertAuthorityCommandReady({
       allowGroundRequest: groundAction,
       allowConversationRequest: conversationAction,
+      allowMovementRetarget: canInterruptMove,
+      allowCombatApproach: canInterruptMove,
+      allowCombatAction: canInterruptCombatWindup,
     })
+    const superseded = self.movement
     if (!conversationAction) self.invalidateConversation()
+    self.combatSession?.invalidateForMovement()
     const inventoryKind = self.getInteractionTarget(targetId)?.kind,
       container = inventoryKind === 'container' || inventoryKind === 'corpse',
       corpse = inventoryKind === 'corpse'
@@ -344,9 +362,17 @@ export async function useTarget(self: ClientEngine, targetId: string, { groundAc
     const accepted = await self.authority.use(self.player.id, targetId)
     assertCorpseContext()
     if (!self.ready || self.stopped) throw new Error('Client stopped during interaction request')
+    settleSupersededClientMovement(self, superseded)
     if (mapEpoch === self.authorityState?.mapEpoch) self.authorityLastPath = accepted.path
     let completed: MovementCompletion
     if (accepted.status === 'completed') {
+      self.preparingMovement = false
+      preparing = false
+      if (movementRequestId !== undefined) {
+        self.finishInventoryMovementRequest(movementRequestId)
+        movementRequestId = undefined
+      }
+      drainPendingRetarget(self)
       await Promise.all([self.mapVisualReady, self.authorityVisualReady])
       completed = { path: accepted.path, commandId: accepted.id, result: accepted.result }
     } else {
@@ -361,11 +387,19 @@ export async function useTarget(self: ClientEngine, targetId: string, { groundAc
               ? 'Approaching speaker…'
               : 'Approaching door…',
       )
-      completed = await new Promise<MovementCompletion>((resolve, reject) => {
+      const approachCompletion = new Promise<MovementCompletion>((resolve, reject) => {
         self.movement = { commandId: accepted.id, path: accepted.path, type: 'use', targetId, resolve, reject }
         // Completion can precede a delayed command acknowledgement.
         self.applyAuthoritySnapshot(self.authority.snapshot!)
       })
+      self.preparingMovement = false
+      preparing = false
+      if (movementRequestId !== undefined) {
+        self.finishInventoryMovementRequest(movementRequestId)
+        movementRequestId = undefined
+      }
+      drainPendingRetarget(self)
+      completed = await approachCompletion
     }
     if (!self.ready || self.stopped) throw new Error('Client stopped during interaction completion')
     assertCorpseContext()
@@ -449,7 +483,10 @@ export async function useTarget(self: ClientEngine, targetId: string, { groundAc
       self.setInteractionState(targetId, 'rejected', errorMessage(error))
     throw error
   } finally {
-    if (preparing) self.preparingMovement = false
+    if (preparing) {
+      self.preparingMovement = false
+      drainPendingRetarget(self)
+    }
     if (movementRequestId !== undefined) self.finishInventoryMovementRequest(movementRequestId)
   }
 }
@@ -1237,7 +1274,20 @@ export async function transferGroundItem(self: ClientEngine, action: 'pickup' | 
     world = self.world,
     scriptEpoch = self.authorityState?.scriptEpoch
   try {
-    self.assertAuthorityCommandReady()
+    const actor = self.authorityState?.actors?.find(row => row.id === self.player?.id)
+    const canInterruptMove = action === 'pickup' && !actor?.sourcePose && !self.preparingMovement
+    const combatSnap = self.authorityState?.combat
+    const combatOwn = combatSnap?.actors.find(row => row.id === self.player?.id)
+    const canInterruptCombatWindup =
+      canInterruptMove &&
+      Boolean(
+        combatOwn?.action && !combatOwn.action.resolved && combatSnap && combatSnap.clockMs < combatOwn.action.impactAtMs,
+      )
+    self.assertAuthorityCommandReady({
+      allowMovementRetarget: canInterruptMove,
+      allowCombatApproach: canInterruptMove,
+      allowCombatAction: canInterruptCombatWindup,
+    })
     if (!self.inventoryState?.known || self.inventoryState.status !== 'ready') {
       throw Object.assign(new Error('Actor inventory is unavailable; ownership must be explicitly known'), {
         code: 'INVENTORY_UNAVAILABLE',

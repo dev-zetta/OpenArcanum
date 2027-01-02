@@ -809,6 +809,11 @@ export function onRuntimeError(self: ClientEngine, failure: unknown) {
     self.movement.reject(error)
     self.movement = null
   }
+  if (self.pendingRetargetQueue) {
+    const waiters = self.pendingRetargetQueue.waiters
+    self.pendingRetargetQueue = null
+    for (const waiter of waiters) waiter.reject(error)
+  }
   self.stop()
   self.events.emit('Game:Error', error)
   // Electron's console-message bridge otherwise retains only Error.message.
@@ -951,6 +956,12 @@ export function stop(self: ClientEngine) {
   if (self.movement) {
     self.movement.reject(new Error('Client stopped during movement'))
     self.movement = null
+  }
+  if (self.pendingRetargetQueue) {
+    const waiters = self.pendingRetargetQueue.waiters
+    self.pendingRetargetQueue = null
+    const stopError = new Error('Client stopped during movement')
+    for (const waiter of waiters) waiter.reject(stopError)
   }
 }
 
@@ -1674,21 +1685,133 @@ export async function ensureStreamedMoveDestination(self: ClientEngine, rawDest:
   }
 }
 
+function shouldStreamMoveDestination(self: ClientEngine, rawDest: readonly number[]): boolean {
+  const [tx, ty] = rawDest
+  if (typeof tx !== 'number' || typeof ty !== 'number') return false
+  const streamMap = self.map as unknown as {
+    width?: number
+    height?: number
+    isOverlandStreamed?: () => boolean
+    streamToLocation?: (loc: Location) => Promise<void>
+    ensureLocationLoaded?: (loc: Location) => Promise<void>
+    getActiveSectors?: () => { x: number; y: number }[]
+  }
+  const destLoc = new Location([Math.trunc(tx), Math.trunc(ty)])
+  const active = streamMap?.getActiveSectors?.() ?? []
+  if (!streamMap?.isOverlandStreamed?.() || typeof streamMap.streamToLocation !== 'function') {
+    return (
+      ((streamMap?.width ?? 0) > 3 || (streamMap?.height ?? 0) > 3) &&
+      typeof streamMap?.ensureLocationLoaded === 'function' &&
+      !active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)
+    )
+  }
+  return !active.some(s => s.x === destLoc.sectorX && s.y === destLoc.sectorY)
+}
+
+function canInterruptActiveClientAction(self: ClientEngine): {
+  readonly canInterruptMove: boolean
+  readonly canInterruptCombatWindup: boolean
+} {
+  const actor = self.authorityState?.actors?.find(row => row.id === self.player?.id)
+  const hasSourcePose = Boolean(actor?.sourcePose)
+  if (hasSourcePose) {
+    return { canInterruptMove: false, canInterruptCombatWindup: false }
+  }
+  const combatSnap = self.authorityState?.combat
+  const combatOwn = combatSnap?.actors.find(row => row.id === self.player?.id)
+  const windupCancellable = Boolean(
+    combatOwn?.action && !combatOwn.action.resolved && combatSnap && combatSnap.clockMs < combatOwn.action.impactAtMs,
+  )
+  return {
+    canInterruptMove: true,
+    canInterruptCombatWindup: windupCancellable,
+  }
+}
+
+export function settleSupersededClientMovement(
+  self: ClientEngine,
+  superseded: PendingMovement | null | undefined,
+): void {
+  if (!superseded || self.movement !== superseded) return
+  self.movement = null
+  if (superseded.type === 'use') {
+    superseded.reject(
+      Object.assign(new Error('Interaction approach was superseded by a newer player action'), {
+        code: 'MOVEMENT_SUPERSEDED',
+      }),
+    )
+  } else {
+    superseded.resolve({ path: superseded.path as [number, number][], commandId: superseded.commandId })
+  }
+}
+
+function enqueuePendingRetarget(
+  self: ClientEngine,
+  destination: Location | number[],
+): Promise<MovementCompletion> {
+  return new Promise<MovementCompletion>((resolve, reject) => {
+    if (self.pendingRetargetQueue) {
+      self.pendingRetargetQueue.destination = destination
+      self.pendingRetargetQueue.waiters.push({ resolve, reject })
+    } else {
+      self.pendingRetargetQueue = { destination, waiters: [{ resolve, reject }] }
+    }
+  })
+}
+
+export function drainPendingRetarget(self: ClientEngine): void {
+  if (!self.pendingRetargetQueue) return
+  const { destination, waiters } = self.pendingRetargetQueue
+  self.pendingRetargetQueue = null
+  if (self.stopped || !self.ready) {
+    const stopError = new Error('Client stopped during movement')
+    for (const waiter of waiters) waiter.reject(stopError)
+    return
+  }
+  void self.retargetAuthoritativePlayerMove(destination).then(
+    result => {
+      for (const waiter of waiters) waiter.resolve(result)
+    },
+    error => {
+      for (const waiter of waiters) waiter.reject(error)
+    },
+  )
+}
+
 export async function moveAuthoritativePlayer(
   self: ClientEngine,
   destination: Location | number[],
 ): Promise<MovementCompletion> {
-  self.assertAuthorityCommandReady()
+  const { canInterruptMove, canInterruptCombatWindup } = canInterruptActiveClientAction(self)
+  if (canInterruptMove && !self.mapLoading && !self.mapActivationPending && self.travelRequest) {
+    self.travelRequest = undefined
+  }
+  const movingActor = self.authorityState?.actors?.find(actor => actor.id === self.player?.id)
+  if (canInterruptMove && (self.preparingMovement || self.movement || isActorMoving(movingActor))) {
+    return retargetAuthoritativePlayerMove(self, destination)
+  }
+  self.assertAuthorityCommandReady({
+    allowCombatAction: canInterruptCombatWindup,
+    allowCombatApproach: canInterruptMove,
+  })
   self.invalidateConversation()
   self.clearContainerInspection()
   self.preparingMovement = true
   const rawDest = Location.transformToRaw(destination)
-  await self.ensureStreamedMoveDestination(rawDest)
-  const mapEpoch = self.activeMapEpoch,
-    movementRequestId = self.authority.nextId,
-    runRequested = self.movementModeState.modes ? self.preferredMovementMode === 'run' : undefined
-  self.authorityMovementRequestId = movementRequestId
+  let movementRequestId: number | undefined
+  let pendingCompletion: Promise<MovementCompletion> | undefined
   try {
+    if (shouldStreamMoveDestination(self, rawDest)) {
+      await self.ensureStreamedMoveDestination(rawDest)
+      if (!self.ready || self.stopped) throw new Error('Client stopped during movement request')
+      if (self.pendingRetargetQueue) {
+        return await enqueuePendingRetarget(self, self.pendingRetargetQueue.destination)
+      }
+    }
+    const mapEpoch = self.activeMapEpoch,
+      runRequested = self.movementModeState.modes ? self.preferredMovementMode === 'run' : undefined
+    movementRequestId = self.authority.nextId
+    self.authorityMovementRequestId = movementRequestId
     self.combatSession?.invalidateForMovement()
     const result =
       runRequested === undefined
@@ -1707,55 +1830,66 @@ export async function moveAuthoritativePlayer(
       await self.authorityVisualReady
       return { path: result.path, commandId: result.id }
     }
-    return await new Promise<MovementCompletion>((resolve, reject) => {
+    pendingCompletion = new Promise<MovementCompletion>((resolve, reject) => {
       self.movement = { commandId: result.id, path: result.path, resolve, reject }
       // A delayed acknowledgement can arrive after a completion snapshot.
       self.applyAuthoritySnapshot(self.authority.snapshot!)
     })
   } finally {
     self.preparingMovement = false
-    self.finishInventoryMovementRequest(movementRequestId)
-    if (self.pendingRetargetDestination && !self.stopped && self.ready) {
-      const queued = self.pendingRetargetDestination
-      self.pendingRetargetDestination = null
-      void self.retargetAuthoritativePlayerMove(queued).catch(() => {})
+    if (movementRequestId !== undefined) {
+      self.finishInventoryMovementRequest(movementRequestId)
     }
+    drainPendingRetarget(self)
   }
+  return pendingCompletion
 }
 
 export async function retargetAuthoritativePlayerMove(
   self: ClientEngine,
   destination: Location | number[],
-): Promise<MovementCompletion | null> {
+): Promise<MovementCompletion> {
   if (!self.authority) return self.movePlayerTo(destination)
+  const { canInterruptMove, canInterruptCombatWindup } = canInterruptActiveClientAction(self)
+  if (canInterruptMove && !self.mapLoading && !self.mapActivationPending && self.travelRequest) {
+    self.travelRequest = undefined
+  }
   if (self.preparingMovement) {
-    self.pendingRetargetDestination = destination
-    return null
+    return enqueuePendingRetarget(self, destination)
   }
   const movingActor = self.authorityState?.actors.find(actor => actor.id === self.player?.id)
   if (!self.movement && !isActorMoving(movingActor)) return self.moveAuthoritativePlayer(destination)
-  self.assertAuthorityCommandReady({ allowMovementRetarget: true })
+  self.assertAuthorityCommandReady({
+    allowMovementRetarget: canInterruptMove,
+    allowCombatApproach: canInterruptMove,
+    allowCombatAction: canInterruptCombatWindup,
+  })
   self.invalidateConversation()
   self.clearContainerInspection()
   const superseded = self.movement
   self.preparingMovement = true
   const rawDest = Location.transformToRaw(destination)
-  await self.ensureStreamedMoveDestination(rawDest)
-  const mapEpoch = self.activeMapEpoch,
-    movementRequestId = self.authority.nextId,
-    runRequested = self.movementModeState.modes ? self.preferredMovementMode === 'run' : undefined
-  self.authorityMovementRequestId = movementRequestId
+  let movementRequestId: number | undefined
+  let pendingCompletion: Promise<MovementCompletion> | undefined
   try {
+    if (shouldStreamMoveDestination(self, rawDest)) {
+      await self.ensureStreamedMoveDestination(rawDest)
+      if (!self.ready || self.stopped) throw new Error('Client stopped during movement request')
+      if (self.pendingRetargetQueue) {
+        return await enqueuePendingRetarget(self, self.pendingRetargetQueue.destination)
+      }
+    }
+    const mapEpoch = self.activeMapEpoch,
+      runRequested = self.movementModeState.modes ? self.preferredMovementMode === 'run' : undefined
+    movementRequestId = self.authority.nextId
+    self.authorityMovementRequestId = movementRequestId
     self.combatSession?.invalidateForMovement()
     const result =
       runRequested === undefined
         ? await self.authority.move(self.player.id, rawDest)
         : await self.authority.move(self.player.id, rawDest, runRequested)
     if (!self.ready || self.stopped) throw new Error('Client stopped during movement request')
-    if (superseded && self.movement === superseded) {
-      self.movement = null
-      superseded.resolve({ path: superseded.path as [number, number][], commandId: superseded.commandId })
-    }
+    settleSupersededClientMovement(self, superseded)
     if (mapEpoch !== self.authorityState?.mapEpoch) {
       await self.mapVisualReady
       return { commandId: result.id, path: result.path }
@@ -1765,19 +1899,18 @@ export async function retargetAuthoritativePlayerMove(
       await self.authorityVisualReady
       return { path: result.path, commandId: result.id }
     }
-    return await new Promise<MovementCompletion>((resolve, reject) => {
+    pendingCompletion = new Promise<MovementCompletion>((resolve, reject) => {
       self.movement = { commandId: result.id, path: result.path, resolve, reject }
       self.applyAuthoritySnapshot(self.authority.snapshot!)
     })
   } finally {
     self.preparingMovement = false
-    self.finishInventoryMovementRequest(movementRequestId)
-    if (self.pendingRetargetDestination && !self.stopped && self.ready) {
-      const queued = self.pendingRetargetDestination
-      self.pendingRetargetDestination = null
-      void self.retargetAuthoritativePlayerMove(queued).catch(() => {})
+    if (movementRequestId !== undefined) {
+      self.finishInventoryMovementRequest(movementRequestId)
     }
+    drainPendingRetarget(self)
   }
+  return pendingCompletion
 }
 
 export function getInteractionTarget(self: ClientEngine, targetId: string): InteractionTarget | undefined {
@@ -1961,19 +2094,30 @@ export async function travelToExit(
   self: ClientEngine,
   targetId: string,
 ): Promise<{ commandId: number; mapId: string; mapEpoch: number }> {
-  self.assertAuthorityCommandReady()
+  const { canInterruptMove, canInterruptCombatWindup } = canInterruptActiveClientAction(self)
+  if (canInterruptMove && !self.mapLoading && !self.mapActivationPending && self.travelRequest) {
+    self.travelRequest = undefined
+  }
+  self.assertAuthorityCommandReady({
+    allowMovementRetarget: canInterruptMove,
+    allowCombatApproach: canInterruptMove,
+    allowCombatAction: canInterruptCombatWindup,
+  })
   if (!self.authorityState.travel?.targets.some(target => target.id === targetId))
     throw Object.assign(new Error('Choose an advertised exit'), { code: 'UNKNOWN_EXIT' })
+  const superseded = self.movement
   const request = { commandId: self.authority.nextId },
     revision = self.authorityState.revision
   self.travelRequest = request
   self.invalidateConversation()
   self.clearContainerInspection()
+  self.combatSession?.invalidateForMovement()
   self.publishTravel('pending')
   try {
     const accepted = await self.authority.travel(self.player.id, targetId, revision)
     if (self.stopped || self.travelRequest !== request || !['accepted', 'completed'].includes(accepted.status))
       throw new Error('Travel request was superseded')
+    if (canInterruptMove) settleSupersededClientMovement(self, superseded)
     const deadline = performance.now() + 30000
     while (!self.stopped && self.travelRequest === request) {
       await self.mapVisualReady

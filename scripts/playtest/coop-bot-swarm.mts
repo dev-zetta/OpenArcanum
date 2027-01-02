@@ -461,6 +461,50 @@ async function runCoopSwarm(): Promise<void> {
       }
     })
 
+    // Goal 2b: Concurrent mid-stride movement retargeting & interruption across host + co-op guests
+    await recordStep('mid-stride-action-interruption', async () => {
+      const firstMove = await sendCmd<{ ok: boolean; status?: string; message?: string }>(
+        host,
+        'move',
+        { target: [5, 6] },
+        latenciesMs,
+      )
+      assert.equal(firstMove.ok, true, `Host initial move failed: ${JSON.stringify(firstMove)}`)
+      await new Promise(resolve => setTimeout(resolve, 40))
+      const retargetReplies = await Promise.all([
+        sendCmd<{ ok: boolean; status?: string; path?: [number, number][]; message?: string }>(
+          host,
+          'move',
+          { target: [4, 6] },
+          latenciesMs,
+        ),
+        ...guests.map((g, idx) => {
+          const rx = idx % 2 === 0 ? 4 : 5
+          const ry = 4 + ((idx + 1) % 3)
+          g.tile = [rx, ry]
+          return sendCmd<{ ok: boolean; message?: string }>(g, 'move', { target: [rx, ry] }, latenciesMs)
+        }),
+      ])
+      for (const rep of retargetReplies) {
+        assert.equal(rep.ok, true, `Mid-stride retarget failed: ${JSON.stringify(rep)}`)
+      }
+      // Return host to [4, 4] mid-stride as well and let movement settle so checkpoint/travel steps see stationary idle state
+      await new Promise(resolve => setTimeout(resolve, 40))
+      const returnHome = await sendCmd<{ ok: boolean; status?: string; message?: string }>(
+        host,
+        'move',
+        { target: [4, 4] },
+        latenciesMs,
+      )
+      assert.equal(returnHome.ok, true, `Host mid-stride return failed: ${JSON.stringify(returnHome)}`)
+      host.tile = [4, 4]
+      await new Promise(resolve => setTimeout(resolve, 2400))
+      return {
+        ok: true,
+        detail: `Host + ${guests.length} co-op guest bots executed concurrent mid-stride movement retargets without BUSY rejection`,
+      }
+    })
+
     // Goal 3: Co-op major-branch dialogue voting across all party members
     await recordStep('coop-dialogue-voting', async () => {
       const npcId = 'npc:constable-owens'

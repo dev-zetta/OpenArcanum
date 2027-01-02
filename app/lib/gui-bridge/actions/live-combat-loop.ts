@@ -285,7 +285,59 @@ export function setHeroTacticalBuff(
   else if (kind === 'reflective-shield') st.reflectiveShieldUntil = until
 }
 
-const activeEnemyStepTweens = new WeakMap<object, number>()
+interface ActiveEnemyStepTween {
+  rafId: number
+  curX: number
+  curY: number
+}
+
+const activeEnemyStepTweens = new Map<object, ActiveEnemyStepTween>()
+
+export function cancelEntityStepTween(entity: Record<string, unknown> | null | undefined): boolean {
+  if (!entity) return false
+  const tween = activeEnemyStepTweens.get(entity)
+  if (tween === undefined) return false
+  if (typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(tween.rafId)
+  }
+  activeEnemyStepTweens.delete(entity)
+  const base = entity.base as { location?: { x?: number; y?: number } } | undefined
+  const sprite = (
+    entity.visual as {
+      classes?: {
+        current?: {
+          animation?: string
+          sprite?: { setPosition?: (x: number, y: number) => void; iso?: { x?: number; y?: number }; change?: (v: unknown) => Promise<void> }
+        }
+      }
+    } | undefined
+  )?.classes?.current
+  const rx = Math.round(tween.curX)
+  const ry = Math.round(tween.curY)
+  if (base?.location) {
+    base.location.x = rx
+    base.location.y = ry
+  }
+  if (sprite?.sprite) {
+    if (typeof sprite.sprite.setPosition === 'function') {
+      sprite.sprite.setPosition(rx * 40, ry * 40)
+    } else if (sprite.sprite.iso) {
+      sprite.sprite.iso.x = (rx - ry) * 40
+      sprite.sprite.iso.y = (rx + ry) * 20
+    }
+    if (sprite.animation === 'Run' || sprite.animation === 'Walk') {
+      sprite.animation = 'Stand'
+      void sprite.sprite.change?.(sprite)?.catch?.(() => {})
+    }
+  }
+  return true
+}
+
+export function cancelAllEntityStepTweens(): void {
+  for (const ent of [...activeEnemyStepTweens.keys()]) {
+    cancelEntityStepTween(ent as Record<string, unknown>)
+  }
+}
 
 function stepEntityToTile(
   b: AuthoritativeGuiBridge,
@@ -329,9 +381,9 @@ function stepEntityToTile(
     } | undefined
   )?.classes?.current?.sprite
   if (!sprite) return
-  const prevRaf = activeEnemyStepTweens.get(entity)
-  if (prevRaf !== undefined && typeof cancelAnimationFrame === 'function') {
-    cancelAnimationFrame(prevRaf)
+  const prevTween = activeEnemyStepTweens.get(entity)
+  if (prevTween !== undefined && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(prevTween.rafId)
   }
   if (typeof requestAnimationFrame !== 'function') {
     if (typeof sprite.setPosition === 'function') sprite.setPosition(destX * 40, destY * 40)
@@ -341,11 +393,14 @@ function stepEntityToTile(
     }
     return
   }
+  const tweenState: ActiveEnemyStepTween = { rafId: 0, curX: fromX, curY: fromY }
   const startAt = performance.now()
   const tick = (now: number) => {
     const t = Math.min(1, (now - startAt) / Math.max(80, durationMs))
     const curX = fromX + (destX - fromX) * t
     const curY = fromY + (destY - fromY) * t
+    tweenState.curX = curX
+    tweenState.curY = curY
     if (typeof sprite.setPosition === 'function') {
       sprite.setPosition(curX * 40, curY * 40)
     } else if (sprite.iso) {
@@ -354,12 +409,14 @@ function stepEntityToTile(
     }
     if (clientAny.map?.objectGroup) clientAny.scene?.sortGroup?.(clientAny.map.objectGroup)
     if (t < 1) {
-      activeEnemyStepTweens.set(entity, requestAnimationFrame(tick))
+      tweenState.rafId = requestAnimationFrame(tick)
+      activeEnemyStepTweens.set(entity, tweenState)
     } else {
       activeEnemyStepTweens.delete(entity)
     }
   }
-  activeEnemyStepTweens.set(entity, requestAnimationFrame(tick))
+  tweenState.rafId = requestAnimationFrame(tick)
+  activeEnemyStepTweens.set(entity, tweenState)
 }
 
 function playTransientAnim(
@@ -661,7 +718,11 @@ export function stopLiveCombatLoop(b: AuthoritativeGuiBridge): void {
 
 async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatState): Promise<void> {
   const vm = b.controller.viewModel
-  if (b.latestConversation?.status === 'ready' || b.activeRetailDialogue !== null) return
+  if (b.latestConversation?.status === 'ready' || b.activeRetailDialogue !== null) {
+    st.autoAttackTargetId = null
+    cancelAllEntityStepTweens()
+    return
+  }
   const paused = Boolean((b.client as unknown as { pauseState?: { paused?: boolean } }).pauseState?.paused)
   if (paused) return
   if (vm.combatMode === 'realtime' && b.tacticalSlowMoActive) {
@@ -832,19 +893,22 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     weaponSpeed: wepProf.weaponSpeed,
   })
   if (st.autoAttackTargetId && !st.autoAttackBusy && now - st.lastAutoSwingAt >= weaponSwingMs) {
-    const stat = b.retailCombatStats.get(st.autoAttackTargetId)
+    const swungTargetId = st.autoAttackTargetId
+    const stat = b.retailCombatStats.get(swungTargetId)
     if (stat && stat.hp <= 0) {
       st.autoAttackTargetId = null
     } else {
       st.autoAttackBusy = true
       st.lastAutoSwingAt = now
       try {
-        const res = await b.attackWorldEntity(st.autoAttackTargetId, { fromAutoAttack: true })
-        if (!res.ok || res.killed) {
+        const res = await b.attackWorldEntity(swungTargetId, { fromAutoAttack: true })
+        if ((!res.ok || res.killed) && st.autoAttackTargetId === swungTargetId) {
           st.autoAttackTargetId = null
         }
       } catch {
-        st.autoAttackTargetId = null
+        if (st.autoAttackTargetId === swungTargetId) {
+          st.autoAttackTargetId = null
+        }
       } finally {
         st.autoAttackBusy = false
       }
@@ -962,7 +1026,10 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
         b.scheduleSync(0)
       }
     }
-    if (isEntityDead(enemy.ent, b)) continue
+    if (isEntityDead(enemy.ent, b)) {
+      cancelEntityStepTween(enemy.ent)
+      continue
+    }
     const enemyRec = resolveOamodEntityCombatRecord(b, enemy.ent, enemy.name)
     let stat = b.retailCombatStats.get(enemy.id)
     if (!stat) {
@@ -1008,6 +1075,7 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
     if (now - lastAct < enemyAttackCooldownMs) continue
 
     if (status && ((status.stunnedUntil ?? 0) > now || (status.knockedDownUntil ?? 0) > now)) {
+      cancelEntityStepTween(enemy.ent)
       st.lastEnemyAttackAt.set(enemy.id, now)
       spawnFloatingCombatText(
         b,
@@ -1342,9 +1410,15 @@ async function tickLiveCombatWorld(b: AuthoritativeGuiBridge, st: LiveCombatStat
   // 4. Active Follower Combat AI (engaged followers autonomously pursue and swing at nearby hostiles)
   if (hostiles.length > 0 && b.recruitedNpcNames.size > 0) {
     for (const fName of b.recruitedNpcNames) {
-      if (getRecruitedFollowerStat(b, fName).hp <= 0) continue
-      if (!shouldFollowerAttack(b.recruitedFollowerOrders.get(fName))) continue
       const fEnt = b.recruitedFollowerEntities.get(fName)
+      if (getRecruitedFollowerStat(b, fName).hp <= 0) {
+        if (fEnt) cancelEntityStepTween(fEnt)
+        continue
+      }
+      if (!shouldFollowerAttack(b.recruitedFollowerOrders.get(fName))) {
+        if (fEnt) cancelEntityStepTween(fEnt)
+        continue
+      }
       if (!fEnt) continue
       const fLoc = (fEnt.base as { location?: { x?: number; y?: number } } | undefined)?.location
       if (!fLoc) continue
@@ -1732,7 +1806,10 @@ export async function resolveTurnBasedAiRound(b: AuthoritativeGuiBridge): Promis
 
     // Enemy turn in Speed-ordered queue
     const enemy = actor.enemy
-    if (isEntityDead(enemy.ent, b)) continue
+    if (isEntityDead(enemy.ent, b)) {
+      cancelEntityStepTween(enemy.ent)
+      continue
+    }
     const tbEnemyRec = resolveOamodEntityCombatRecord(b, enemy.ent, enemy.name)
     let stat = b.retailCombatStats.get(enemy.id)
     if (!stat) {

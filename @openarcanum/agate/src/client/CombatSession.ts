@@ -36,6 +36,7 @@ interface CombatClient {
     allowUnable?: boolean
     allowCombatRequest?: boolean
     allowCombatApproach?: boolean
+    allowMovementRetarget?: boolean
   }): void
   invalidateConversation(): void
   clearContainerInspection(): void
@@ -154,18 +155,22 @@ export default class CombatSession {
       }
     }, 50)
   }
-  refresh(): Promise<CombatState | null> {
+  refresh(options?: { forAttack?: boolean }): Promise<CombatState | null> {
     if (this.pending?.action === 'read') return this.pending.promise!
+    const actor = this.client.authorityState?.actors?.find(row => row.id === this.client.player?.id)
+    const hasSourcePose = Boolean(actor?.sourcePose)
+    const allowMoveInterrupt = Boolean(options?.forAttack) && !hasSourcePose && !this.client.preparingMovement
     this.client.assertAuthorityCommandReady({
       allowPaused: true,
       allowCombatAction: true,
       allowUnable: true,
       allowCombatApproach: true,
+      ...(allowMoveInterrupt ? { allowMovementRetarget: true } : {}),
     })
-    return this.fetch()
+    return this.fetch(allowMoveInterrupt)
   }
   /** A load refreshes the private view while its outer checkpoint is settling. */
-  fetch(): Promise<CombatState | null> {
+  fetch(allowMoveInterrupt = false): Promise<CombatState | null> {
     if (this.pending) return Promise.reject(failure('A combat request is already in progress', 'BUSY'))
     clearTimeout(this.refreshTimer)
     this.refreshTimer = undefined
@@ -179,7 +184,9 @@ export default class CombatSession {
       { mapId, mapEpoch, scriptEpoch } = client.authorityState,
       combatEpoch = client.authorityState.combat?.epoch,
       approachActor = client.authorityState.actors.find(row => row.id === actorId),
-      approachId = isCombatApproach(approachActor) ? approachActor!.lastCommand!.id : undefined
+      approachId = isCombatApproach(approachActor) ? approachActor!.lastCommand!.id : undefined,
+      initialClientMove = client.movement,
+      initialMoveId = (approachActor?.movement as { commandId?: number } | null | undefined)?.commandId
     const readCurrent = () =>
       client.player === player &&
       player.id === actorId &&
@@ -192,11 +199,19 @@ export default class CombatSession {
       client.authorityState.scriptEpoch === scriptEpoch &&
       client.authorityState.combat?.epoch === combatEpoch &&
       !client.preparingMovement &&
-      !client.movement &&
-      (approachId === undefined
-        ? !isActorMoving(client.authorityState.actors.find(row => row.id === actorId))
-        : isCombatApproach(client.authorityState.actors.find(row => row.id === actorId)) &&
-          client.authorityState.actors.find(row => row.id === actorId)!.lastCommand!.id === approachId)
+      (allowMoveInterrupt
+        ? client.movement === initialClientMove &&
+          (
+            client.authorityState.actors.find(row => row.id === actorId)?.movement as
+              | { commandId?: number }
+              | null
+              | undefined
+          )?.commandId === initialMoveId
+        : !client.movement &&
+          (approachId === undefined
+            ? !isActorMoving(client.authorityState.actors.find(row => row.id === actorId))
+            : isCombatApproach(client.authorityState.actors.find(row => row.id === actorId)) &&
+              client.authorityState.actors.find(row => row.id === actorId)!.lastCommand!.id === approachId))
     const request: Request = { epoch: this.epoch, action: 'read', readCurrent },
       previous = this.client.combatState
     this.pending = request
@@ -263,9 +278,26 @@ export default class CombatSession {
     return this.command('cancel-attack')
   }
   private async command(action: 'attack' | 'cancel-attack', targetId?: string): Promise<CombatState | null> {
+    const ownActor = () => this.client.authorityState?.actors?.find(row => row.id === this.client.player?.id)
+    const hasSourcePose = () => Boolean(ownActor()?.sourcePose)
+    const hasUncommittedSnapshotWindup = () => {
+      const snap = this.client.authorityState?.combat
+      const own = snap?.actors.find(row => row.id === this.client.player?.id)
+      return Boolean(own?.action && !own.action.resolved && snap && snap.clockMs < own.action.impactAtMs)
+    }
+    const canInterruptAttack = () =>
+      action === 'cancel-attack' ||
+      (!hasSourcePose() &&
+        (hasUncommittedSnapshotWindup() ||
+          Boolean(
+            this.client.combatState?.supported &&
+              this.client.combatState.backend !== 'source-native' &&
+              this.client.combatState.canCancel,
+          )))
     this.client.assertAuthorityCommandReady({
-      allowCombatAction: action === 'cancel-attack',
-      allowCombatApproach: action === 'cancel-attack',
+      allowCombatAction: canInterruptAttack(),
+      allowCombatApproach: action === 'cancel-attack' || !hasSourcePose(),
+      allowMovementRetarget: action === 'attack' && !hasSourcePose() && !this.client.preparingMovement,
     })
     const maySubmit = (view: CombatState | null): view is Extract<CombatState, { supported: true }> => {
       if (!view?.supported) return false
@@ -285,10 +317,11 @@ export default class CombatSession {
     }
     let state = this.client.combatState
     if (!maySubmit(state)) {
-      await this.refresh()
+      await this.refresh({ forAttack: action === 'attack' })
       this.client.assertAuthorityCommandReady({
-        allowCombatAction: action === 'cancel-attack',
-        allowCombatApproach: action === 'cancel-attack',
+        allowCombatAction: canInterruptAttack(),
+        allowCombatApproach: action === 'cancel-attack' || !hasSourcePose(),
+        allowMovementRetarget: action === 'attack' && !hasSourcePose() && !this.client.preparingMovement,
       })
       state = this.client.combatState
     }
